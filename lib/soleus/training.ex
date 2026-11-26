@@ -450,6 +450,54 @@ defmodule Soleus.Training do
     |> Repo.all()
   end
 
+  @doc """
+  Tous les traces GPS d'un sport, simplifies pour une carte d'ensemble.
+
+  Superposer les sorties fait ressortir les parcours habituels par simple
+  accumulation de traits : inutile d'une couche de chaleur dediee, donc d'une
+  dependance de plus. Chaque trace est sous-echantillonne a environ 120 points
+  — au-dela, le navigateur peinerait a dessiner des centaines de sorties, et une
+  vue d'ensemble ne gagne rien a la precision metre par metre.
+  """
+  @spec route_lines(String.t()) :: [[[float()]]]
+  def route_lines(sport \\ "run") do
+    from(a in Activity,
+      join: s in Stream,
+      on: s.activity_id == a.id,
+      where: a.sport == ^sport,
+      select: a.id
+    )
+    |> Repo.all()
+    |> Enum.map(&route_line/1)
+    |> Enum.reject(&(length(&1) < 2))
+  end
+
+  defp route_line(activity_id) do
+    case load_series(activity_id) do
+      %{lat: lat, lon: lon} when is_list(lat) and is_list(lon) ->
+        lat
+        |> Enum.zip(lon)
+        |> Enum.reject(fn {latitude, longitude} -> is_nil(latitude) or is_nil(longitude) end)
+        |> downsample(120)
+        |> Enum.map(fn {latitude, longitude} -> [latitude, longitude] end)
+
+      _no_gps ->
+        []
+    end
+  end
+
+  # Garde environ `target` points repartis sur tout le trace, en prenant un
+  # point sur n.
+  defp downsample(points, target) do
+    count = length(points)
+
+    if count <= target do
+      points
+    else
+      Enum.take_every(points, div(count, target))
+    end
+  end
+
   @doc "Totaux par jour, pour l'agregation de charge."
   @spec daily_totals(Date.t(), Date.t()) :: [map()]
   def daily_totals(from, to) do

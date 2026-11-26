@@ -41,6 +41,7 @@ defmodule SoleusWeb.DashboardLive do
      |> assign(period: 182, sport_filter: "run", selection: nil)
      |> assign(compare: default_compare())
      |> assign(sync: initial_sync_state())
+     |> assign(routes: [])
      |> load_data()}
   end
 
@@ -133,8 +134,16 @@ defmodule SoleusWeb.DashboardLive do
 
   def handle_info(_message, socket), do: {:noreply, socket}
 
+  # La carte des parcours decode toutes les series GPS : un travail qu'on ne
+  # fait qu'en arrivant sur sa page, pas a chaque chargement des autres vues.
   @impl true
-  def handle_params(_params, _uri, socket), do: {:noreply, socket}
+  def handle_params(_params, _uri, socket), do: {:noreply, refresh_routes(socket)}
+
+  defp refresh_routes(%{assigns: %{live_action: :map}} = socket) do
+    assign(socket, :routes, Training.route_lines(socket.assigns.sport_filter || "run"))
+  end
+
+  defp refresh_routes(socket), do: socket
 
   @impl true
   def handle_event("set_period", %{"days" => raw}, socket) do
@@ -186,7 +195,7 @@ defmodule SoleusWeb.DashboardLive do
 
   def handle_event("set_sport", %{"sport" => raw}, socket) do
     sport = if raw in ["", "all"], do: nil, else: raw
-    {:noreply, socket |> assign(sport_filter: sport) |> load_data()}
+    {:noreply, socket |> assign(sport_filter: sport) |> load_data() |> refresh_routes()}
   end
 
   defp parse_period("all"), do: nil
@@ -319,6 +328,7 @@ defmodule SoleusWeb.DashboardLive do
         <.view_curve :if={@live_action == :curve} {assigns} />
         <.view_body :if={@live_action == :body} {assigns} />
         <.view_gait :if={@live_action == :gait} {assigns} />
+        <.view_map :if={@live_action == :map} {assigns} />
         <.view_compare :if={@live_action == :compare} {assigns} />
         <.view_predictions :if={@live_action == :predictions} {assigns} />
       </main>
@@ -1976,6 +1986,39 @@ defmodule SoleusWeb.DashboardLive do
     if pct > 0, do: "+#{pct} %", else: "#{pct} %"
   end
 
+  # -- carte des parcours -----------------------------------------------------
+
+  # Toutes les sorties superposees : la ou l'athlete passe souvent, les traces
+  # s'additionnent et ressortent. Leaflet dessine dans son propre arbre DOM,
+  # d'ou l'`id` stable et `phx-update="ignore"` — laisser LiveView reconcilier
+  # ce noeud detruirait la carte a chaque rendu.
+  defp view_map(assigns) do
+    ~H"""
+    <div class="board min-h-full">
+      <section class="card">
+        <.panel_head title="Carte des parcours" note={route_note(@routes)} />
+        <div class="px-5 pb-5">
+          <div
+            :if={@routes != []}
+            id="route-map"
+            phx-hook="RouteMap"
+            phx-update="ignore"
+            data-routes={Jason.encode!(@routes)}
+            class="h-[32rem] w-full overflow-hidden rounded-xl"
+          >
+          </div>
+          <p :if={@routes == []} class="py-10 text-center text-xs text-faint">
+            Aucun parcours GPS a afficher sur ce sport.
+          </p>
+        </div>
+      </section>
+    </div>
+    """
+  end
+
+  defp route_note([]), do: nil
+  defp route_note(routes), do: "#{length(routes)} sorties tracees"
+
   # -- dynamiques de course ---------------------------------------------------
 
   # La page seance montre les dynamiques a l'unite ; ici on suit leur derive sur
@@ -2056,6 +2099,7 @@ defmodule SoleusWeb.DashboardLive do
   defp view_title(:curve), do: "Courbe vitesse-duree"
   defp view_title(:body), do: "Corps"
   defp view_title(:gait), do: "Dynamiques de course"
+  defp view_title(:map), do: "Carte des parcours"
   defp view_title(:compare), do: "Comparaison"
   defp view_title(:predictions), do: "Predictions"
 

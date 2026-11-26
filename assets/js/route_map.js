@@ -1,0 +1,76 @@
+import * as L from "../vendor/leaflet.js";
+
+// Carte d'ensemble de tous les parcours, sur fond OpenStreetMap.
+//
+// Pas de couche de chaleur dediee : chaque sortie est une polyligne volt peu
+// opaque, et c'est leur recouvrement qui fait la chaleur. La ou l'athlete passe
+// souvent, les traits s'additionnent et le trace ressort ; une rue courue une
+// seule fois reste pale. Ca evite une dependance de plus pour un rendu qui dit
+// la meme chose.
+//
+// Comme pour la carte d'une seance, Leaflet est servi en local et seules les
+// tuiles viennent d'OpenStreetMap, d'ou l'attribution.
+export const RouteMap = {
+  mounted() {
+    this.render();
+  },
+
+  updated() {
+    this.destroy();
+    this.render();
+  },
+
+  destroyed() {
+    this.destroy();
+  },
+
+  destroy() {
+    if (this.map) {
+      this.map.remove();
+      this.map = null;
+    }
+  },
+
+  render() {
+    const routes = this.readRoutes();
+    if (routes.length === 0) return;
+
+    this.map = L.map(this.el, {
+      zoomControl: true,
+      attributionControl: true,
+      scrollWheelZoom: false,
+    });
+
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 18,
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+    }).addTo(this.map);
+
+    const group = L.featureGroup();
+
+    for (const points of routes) {
+      if (!points || points.length < 2) continue;
+
+      L.polyline(points, {
+        color: "#c6f432",
+        weight: 2,
+        // Faible opacite : une sortie seule reste discrete, dix superposees
+        // saturent le trait.
+        opacity: 0.25,
+        lineJoin: "round",
+        lineCap: "round",
+      }).addTo(group);
+    }
+
+    group.addTo(this.map);
+    this.map.fitBounds(group.getBounds(), { padding: [18, 18] });
+  },
+
+  readRoutes() {
+    try {
+      return JSON.parse(this.el.dataset.routes || "[]");
+    } catch {
+      return [];
+    }
+  },
+};

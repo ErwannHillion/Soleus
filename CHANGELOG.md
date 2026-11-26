@@ -20,6 +20,9 @@ fichier, au format [Keep a Changelog](https://keepachangelog.com/fr/1.0.0/).
 
 ### Added
 
+- Page Carte : tous les parcours GPS superposés en tracés semi-transparents,
+  les sorties habituelles ressortant par recouvrement, sans couche de chaleur
+  ni dépendance supplémentaire
 - Page Foulée : tendance des dynamiques de course (cadence, longueur de foulée,
   temps de contact au sol, oscillation et ratio verticaux) sur la période, pour
   repérer une dérive que l'allure ne montre pas encore

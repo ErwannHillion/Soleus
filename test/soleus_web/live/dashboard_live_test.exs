@@ -4,7 +4,7 @@ defmodule SoleusWeb.DashboardLiveTest do
   import Phoenix.LiveViewTest
 
   alias Soleus.Repo
-  alias Soleus.Training.Activity
+  alias Soleus.Training.{Activity, Stream}
 
   # Le piege connu du projet : `mix compile` ne detecte pas un `attr` manquant
   # sur un composant, seul le rendu le revele. Ces tests ne verifient donc pas
@@ -53,8 +53,44 @@ defmodule SoleusWeb.DashboardLiveTest do
       assert html =~ "170"
     end
 
+    test "la carte des parcours affiche son etat vide sans tracé", %{conn: conn} do
+      {:ok, _live, html} = live(conn, ~p"/carte")
+
+      assert html =~ "Carte des parcours"
+      assert html =~ "Aucun parcours GPS"
+    end
+
+    test "la carte des parcours superpose les tracés GPS disponibles", %{conn: conn} do
+      activity =
+        %Activity{}
+        |> Activity.ingest_changeset(%{
+          source: "fit_import",
+          sport: "run",
+          started_at: DateTime.utc_now() |> DateTime.truncate(:second),
+          distance_m: 5000.0,
+          moving_time_s: 1500
+        })
+        |> Repo.insert!()
+
+      %Stream{}
+      |> Stream.changeset(%{
+        activity_id: activity.id,
+        series: %{
+          t: Enum.to_list(0..300),
+          lat: Enum.map(0..300, &(48.85 + &1 * 0.00001)),
+          lon: Enum.map(0..300, &(2.35 + &1 * 0.00001))
+        }
+      })
+      |> Repo.insert!()
+
+      {:ok, _live, html} = live(conn, ~p"/carte")
+
+      assert html =~ "phx-hook=\"RouteMap\""
+      assert html =~ "1 sorties tracees"
+    end
+
     test "les vues touchees ici se rendent", %{conn: conn} do
-      for path <- ~w(/ /predictions /foulee) do
+      for path <- ~w(/ /predictions /foulee /carte) do
         assert {:ok, _live, _html} = live(conn, path)
       end
     end
