@@ -24,8 +24,10 @@ defmodule Soleus.Signals do
   """
 
   alias Soleus.Analytics
+  alias Soleus.Analytics.Load
   alias Soleus.Analytics.Zones
   alias Soleus.Health
+  alias Soleus.Health.DailyWellness
   alias Soleus.Training
 
   @type level :: :alert | :watch | :info
@@ -60,6 +62,217 @@ defmodule Soleus.Signals do
   defp rank(:alert), do: 0
   defp rank(:watch), do: 1
   defp rank(:info), do: 2
+
+  # -- disponibilite du jour ---------------------------------------------------
+
+  @type readiness_level :: :ready | :moderate | :compromised | :unknown
+
+  @type readiness_component :: %{
+          key: atom(),
+          label: String.t(),
+          status: :in_range | :watch | :low | :unknown,
+          value: String.t(),
+          note: String.t(),
+          weight: float(),
+          sub: float()
+        }
+
+  @type readiness :: %{
+          score: non_neg_integer() | nil,
+          level: readiness_level(),
+          verdict: String.t(),
+          as_of: Date.t() | nil,
+          components: [readiness_component()]
+        }
+
+  @doc """
+  Disponibilite du jour : une lecture composite de l'etat de depart.
+
+  La montre affiche deja une « disponibilite » brute, mais calculee par Garmin
+  et souvent absente. Celle-ci recoupe quatre mesures que l'athlete devait
+  jusqu'ici croiser de tete, et chacune est situee par rapport a **ses** lignes
+  de base, jamais a un seuil universel : variabilite cardiaque et frequence au
+  repos de la nuit, qualite du sommeil, et la forme (TSB) du moteur de charge.
+
+  Le score agrege ces composantes par une moyenne ponderee, bornee de 0 a 100.
+  La ponderation et les paliers (75, 50) sont le seul choix non cite du module :
+  pour qu'aucun drapeau rouge ne se dissolve dans la moyenne, chaque composante
+  est rendue a part, avec son etat, et le verdict nomme celle qui tire le score
+  vers le bas.
+
+  `readiness/2` est la forme pure, testable sans base ; `readiness/0` lui passe
+  l'etat courant reconstitue par `Soleus.Health.snapshot/1` et la derniere
+  ligne de charge.
+  """
+  @spec readiness() :: readiness()
+  def readiness do
+    {body, as_of} =
+      case Health.snapshot() do
+        {snapshot, as_of} -> {snapshot, as_of}
+        nil -> {%{}, nil}
+      end
+
+    %{readiness(body, Analytics.current_form()) | as_of: as_of}
+  end
+
+  @spec readiness(map(), map() | nil) :: readiness()
+  def readiness(body, form) when is_map(body) do
+    components =
+      [
+        hrv_component(body),
+        resting_hr_component(body),
+        sleep_component(body),
+        form_component(form)
+      ]
+      |> Enum.reject(&is_nil/1)
+
+    {score, level, verdict} = synthesize(components)
+
+    %{score: score, level: level, verdict: verdict, as_of: nil, components: components}
+  end
+
+  # Variabilite cardiaque : plus haute que la normale est bon signe, d'ou la
+  # pente positive. Au plancher de la fourchette la composante vaut 0,35, au
+  # plafond 0,90 ; une nuit franchement sous la normale descend plus bas.
+  defp hrv_component(body) do
+    with v when is_number(v) <- Map.get(body, :hrv_overnight),
+         low when is_number(low) <- Map.get(body, :hrv_baseline_low),
+         high when is_number(high) <- Map.get(body, :hrv_baseline_high) do
+      pos = DailyWellness.position(v, low, high) || 0.0
+      status = DailyWellness.situate(v, low, high)
+
+      component(
+        :hrv,
+        "Variabilite cardiaque",
+        0.30,
+        clamp01(0.35 + 0.55 * pos),
+        "#{round(v)} ms",
+        band_note(status, :higher_better)
+      )
+    else
+      _absent -> nil
+    end
+  end
+
+  # Frequence au repos : plus basse est meilleur, d'ou la pente inverse.
+  defp resting_hr_component(body) do
+    with hr when is_number(hr) <- Map.get(body, :resting_hr),
+         low when is_number(low) <- Map.get(body, :hr_baseline_low),
+         high when is_number(high) <- Map.get(body, :hr_baseline_high) do
+      pos = DailyWellness.position(hr, low, high) || 0.0
+      status = DailyWellness.situate(hr, low, high)
+
+      component(
+        :resting_hr,
+        "Frequence au repos",
+        0.20,
+        clamp01(0.90 - 0.55 * pos),
+        "#{round(hr)} bpm",
+        band_note(status, :lower_better)
+      )
+    else
+      _absent -> nil
+    end
+  end
+
+  # Sommeil : le score Garmin est deja normalise de 0 a 100, on le reprend tel
+  # quel. La note cite la duree, plus parlante que le score.
+  defp sleep_component(body) do
+    case Map.get(body, :sleep_score) do
+      score when is_number(score) ->
+        component(
+          :sleep,
+          "Sommeil",
+          0.25,
+          clamp01(score / 100),
+          "#{round(score)}",
+          sleep_note(Map.get(body, :sleep_total_s))
+        )
+
+      _absent ->
+        nil
+    end
+  end
+
+  # Forme : TSB du modele de Banister. Tres negatif, le corps est encore sous
+  # la fatigue de la charge ; autour de zero et au-dessus, il a recupere. Au-
+  # dela de +10 la composante plafonne — trop frais ne retire rien a la
+  # disponibilite du jour.
+  defp form_component(form) do
+    case form && Map.get(form, :tsb) do
+      tsb when is_number(tsb) ->
+        {_state, verdict} = Load.interpret(tsb)
+        component(:form, "Forme", 0.25, clamp01((tsb + 30) / 40), signed_tsb(tsb), verdict)
+
+      _absent ->
+        nil
+    end
+  end
+
+  defp component(key, label, weight, sub, value, note) do
+    %{
+      key: key,
+      label: label,
+      weight: weight,
+      sub: sub,
+      status: sub_status(sub),
+      value: value,
+      note: note
+    }
+  end
+
+  defp synthesize([]), do: {nil, :unknown, "Pas assez de mesures pour trancher"}
+
+  defp synthesize(components) do
+    total_weight = components |> Enum.map(& &1.weight) |> Enum.sum()
+    weighted = components |> Enum.map(&(&1.sub * &1.weight)) |> Enum.sum()
+    score = round(100 * weighted / total_weight)
+    level = band(score)
+    {score, level, verdict(level, components)}
+  end
+
+  defp band(score) when score >= 75, do: :ready
+  defp band(score) when score >= 50, do: :moderate
+  defp band(_score), do: :compromised
+
+  defp verdict(:ready, _components), do: "Bonne disponibilite"
+
+  defp verdict(level, components) do
+    base = %{moderate: "Disponibilite moyenne", compromised: "Disponibilite reduite"}[level]
+    weakest = Enum.min_by(components, & &1.sub)
+
+    if weakest.status in [:low, :watch] do
+      "#{base} — limitee par #{String.downcase(weakest.label)}"
+    else
+      base
+    end
+  end
+
+  defp sub_status(sub) when sub >= 0.66, do: :in_range
+  defp sub_status(sub) when sub >= 0.40, do: :watch
+  defp sub_status(_sub), do: :low
+
+  defp band_note(:low, :higher_better), do: "sous ta fourchette normale"
+  defp band_note(:high, :higher_better), do: "au-dessus de ta normale"
+  defp band_note(:low, :lower_better), do: "basse — bien reposee"
+  defp band_note(:high, :lower_better), do: "au-dessus de ta normale"
+  defp band_note(:in_range, _sense), do: "dans ta fourchette normale"
+  defp band_note(_unknown, _sense), do: "fourchette inconnue"
+
+  defp sleep_note(seconds) when is_number(seconds) do
+    whole = trunc(seconds)
+
+    "#{div(whole, 3600)} h #{whole |> rem(3600) |> div(60) |> to_string() |> String.pad_leading(2, "0")} cette nuit"
+  end
+
+  defp sleep_note(_absent), do: "score Garmin de la nuit"
+
+  defp signed_tsb(tsb) do
+    rounded = Float.round(tsb * 1.0, 1)
+    if rounded > 0, do: "+#{rounded}", else: to_string(rounded)
+  end
+
+  defp clamp01(x), do: x |> max(0.0) |> min(1.0)
 
   # -- repartition de l'intensite ---------------------------------------------
 

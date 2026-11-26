@@ -268,6 +268,7 @@ defmodule SoleusWeb.DashboardLive do
     |> assign(:health_averages, Health.averages(since, until))
     |> assign(:previous_averages, Health.averages(Date.add(since, -days), since))
     |> assign(:signals, Signals.all(sport))
+    |> assign(:readiness, Signals.readiness())
     |> assign(:zones, Training.zone_distribution(sport, since, until))
     |> assign(:zone_floors, Training.athlete().hr_zone_floors)
     |> assign(:derived_zones, Zones.derive(sport))
@@ -346,6 +347,8 @@ defmodule SoleusWeb.DashboardLive do
 
     ~H"""
     <div class="board min-h-full">
+      <.readiness_hero readiness={@readiness} />
+
       <div class="grid grid-cols-1 gap-3 lg:grid-cols-2 xl:grid-cols-12">
         <.form_hero form={@form} days={@load_days} class="xl:col-span-5" />
         <.week_hero weeks={@weeks} days={@load_days} today={@today} class="xl:col-span-4" />
@@ -388,6 +391,93 @@ defmodule SoleusWeb.DashboardLive do
     </div>
     """
   end
+
+  # -- accueil : disponibilite du jour -------------------------------------------
+
+  attr :readiness, :map, required: true
+
+  # La premiere question en ouvrant l'app : suis-je en etat de forcer
+  # aujourd'hui ? L'anneau porte le score, mais chaque composante est detaillee
+  # a cote — un bon score qui cache une variabilite basse serait trompeur.
+  defp readiness_hero(assigns) do
+    ~H"""
+    <section class="card card-signal px-5 pb-5 pt-4">
+      <div class="flex items-baseline justify-between">
+        <h2 class="text-sm font-semibold text-text">Disponibilite du jour</h2>
+        <span :if={@readiness.as_of} class="text-[11px] font-medium text-faint">
+          {format_date(@readiness.as_of)}
+        </span>
+      </div>
+
+      <div class="flex flex-col gap-5 pt-3 sm:flex-row sm:items-center">
+        <div class="flex shrink-0 items-center gap-4">
+          <.ring
+            percent={@readiness.score || 0}
+            color={readiness_color(@readiness.level)}
+            size="h-24 w-24"
+            stroke={10}
+          >
+            <span class={["display text-3xl", readiness_text_class(@readiness.level)]}>
+              {@readiness.score || "—"}
+            </span>
+          </.ring>
+
+          <div class="min-w-0 max-w-[13rem]">
+            <div class={[
+              "text-lg font-semibold leading-tight",
+              readiness_text_class(@readiness.level)
+            ]}>
+              {@readiness.verdict}
+            </div>
+            <p class="mt-1 text-[11px] leading-relaxed text-faint">
+              Recoupe variabilite cardiaque, frequence au repos, sommeil et forme,
+              chacun situe sur tes lignes de base.
+            </p>
+          </div>
+        </div>
+
+        <dl
+          :if={@readiness.components != []}
+          class="grid flex-1 grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2"
+        >
+          <div :for={component <- @readiness.components} class="min-w-0">
+            <div class="flex items-baseline justify-between gap-2">
+              <dt class="label flex items-center gap-1.5">
+                <span
+                  class="h-1.5 w-1.5 shrink-0 rounded-full"
+                  style={"background-color: #{status_color(component.status)}"}
+                ></span>
+                {component.label}
+              </dt>
+              <dd class="num text-sm font-semibold text-text">{component.value}</dd>
+            </div>
+            <.hbar
+              percent={round(component.sub * 100)}
+              color={status_color(component.status)}
+              class="mt-1 h-1.5"
+            />
+            <p class="mt-1 text-[10px] text-faint">{component.note}</p>
+          </div>
+        </dl>
+
+        <p :if={@readiness.components == []} class="flex-1 text-[11px] text-faint">
+          Aucune mesure de sante recente : connecte la montre ou lance une
+          synchronisation pour lire ta disponibilite.
+        </p>
+      </div>
+    </section>
+    """
+  end
+
+  defp readiness_color(:ready), do: "var(--color-form)"
+  defp readiness_color(:moderate), do: "var(--color-fatigue)"
+  defp readiness_color(:compromised), do: "var(--color-alert)"
+  defp readiness_color(_unknown), do: "var(--color-line-bright)"
+
+  defp readiness_text_class(:ready), do: "text-form"
+  defp readiness_text_class(:moderate), do: "text-fatigue"
+  defp readiness_text_class(:compromised), do: "text-alert"
+  defp readiness_text_class(_unknown), do: "text-dim"
 
   # -- accueil : cartes de tete --------------------------------------------------
 

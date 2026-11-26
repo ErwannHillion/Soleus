@@ -20,6 +20,9 @@ fichier, au format [Keep a Changelog](https://keepachangelog.com/fr/1.0.0/).
 
 ### Added
 
+- Disponibilité du jour sur l'accueil : score composite recoupant variabilité
+  cardiaque, fréquence au repos, sommeil et forme (TSB), chaque composante
+  située sur les lignes de base personnelles et détaillée à côté du score
 - Licence CC BY-NC-SA 4.0 : code ouvert, usage commercial interdit, versions
   derivees sous la meme licence
 - Ingestion idempotente des fichiers FIT Garmin, via le NIF Rust `fit_file`
