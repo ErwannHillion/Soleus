@@ -18,12 +18,15 @@ defmodule Soleus.Coaching.Feasibility do
 
   ## Le rythme de progression
 
-  C'est le point faible, et il faut le nommer. Quand l'historique porte une
-  tendance mesurable, on l'utilise : c'est la meilleure estimation possible,
-  puisqu'elle vient de cet athlete. Quand il n'y en a pas — serie trop courte,
-  ou progression nulle sur la periode — on retombe sur un rythme generique et
-  **l'interface doit le dire**, parce qu'une projection batie sur une moyenne
-  de population ne vaut pas celle batie sur les donnees de la personne.
+  C'est le point faible, et il faut le nommer. Quand les douze dernieres
+  semaines portent une tendance positive, on l'utilise, amortie : c'est le
+  modele de `Soleus.Analytics.progression/1`, le meme que celui de la
+  projection d'objectif. Le gain ralentit avec le temps, donc un ecart trop
+  grand peut depasser le plateau du modele et devenir hors de portee quelle
+  que soit la duree. Quand il n'y a pas de tendance — serie trop courte, ou
+  progression nulle — on retombe sur un rythme generique et **l'interface
+  doit le dire**, parce qu'une projection batie sur une moyenne de population
+  ne vaut pas celle batie sur les donnees de la personne.
 
   Le rythme generique retenu est volontairement conservateur. Un coureur
   regulier qui ajoute une vraie charge progresse de l'ordre de un a deux pour
@@ -46,12 +49,13 @@ defmodule Soleus.Coaching.Feasibility do
   @generic_weekly_gain 0.001
 
   @type t :: %{
+          model: map(),
           required_cs: float() | nil,
           current_cs: float() | nil,
           weekly_gain: float(),
           gain_source: :personal | :generic,
           weeks_available: number(),
-          weeks_needed: float() | nil,
+          weeks_needed: float() | :never | nil,
           verdict: :reached | :reachable | :tight | :out_of_reach | :unknown,
           achievable_time_s: float() | nil
         }
@@ -64,10 +68,11 @@ defmodule Soleus.Coaching.Feasibility do
   @spec assess(float(), pos_integer() | nil, number(), String.t()) :: t()
   def assess(effective_distance_m, target_time_s, weeks_available, sport \\ "run") do
     fit = Analytics.current_fit(sport)
-    {weekly_gain, source} = weekly_gain(sport)
+    {model, source} = progression(sport)
 
     base = %{
-      weekly_gain: weekly_gain,
+      model: model,
+      weekly_gain: model.weekly_gain,
       gain_source: source,
       weeks_available: weeks_available,
       current_cs: fit && fit.cs_ms,
@@ -85,7 +90,7 @@ defmodule Soleus.Coaching.Feasibility do
 
   defp evaluate(base, cs, fit, distance, target_time_s, weeks) do
     exponent = fit.endurance_exponent || 1.06
-    projected_cs = cs.cs_ms + cs.cs_ms * base.weekly_gain * weeks
+    projected_cs = cs.cs_ms * (1 + Analytics.cumulative_gain(base.model, weeks))
     achievable = predict(%{cs | cs_ms: projected_cs}, exponent, distance)
 
     base = %{base | achievable_time_s: achievable}
@@ -97,7 +102,7 @@ defmodule Soleus.Coaching.Feasibility do
 
       time ->
         required = required_cs(distance, time, cs.d_prime_m, exponent)
-        weeks_needed = weeks_needed(cs.cs_ms, required, base.weekly_gain)
+        weeks_needed = weeks_needed(cs.cs_ms, required, base.model)
 
         %{
           base
@@ -140,48 +145,35 @@ defmodule Soleus.Coaching.Feasibility do
     end
   end
 
-  defp weeks_needed(_current, nil, _gain), do: nil
+  defp weeks_needed(_current, nil, _model), do: nil
+  defp weeks_needed(current, required, _model) when required <= current, do: 0.0
 
-  defp weeks_needed(current, required, _gain) when required <= current, do: 0.0
-
-  defp weeks_needed(current, required, gain) when gain > 0 do
-    (required - current) / (current * gain)
+  # `nil` quand l'ecart depasse le plateau du modele amorti : le temps ne
+  # suffit pas, quel qu'il soit, et le verdict tombe sur « hors de portee ».
+  defp weeks_needed(current, required, model) do
+    Analytics.weeks_for_gain(model, required / current - 1) || :never
   end
-
-  defp weeks_needed(_current, _required, _gain), do: nil
 
   # La marge de 15 % separe « atteignable » de « juste » : un plan qui tombe
   # pile le jour de la course ne laisse aucune place a une semaine malade, et
   # l'athlete doit le savoir avant de s'engager.
   defp verdict(nil, _available), do: :unknown
+  defp verdict(:never, _available), do: :out_of_reach
   defp verdict(needed, _available) when needed <= 0.0, do: :reached
   defp verdict(needed, available) when needed <= available * 0.85, do: :reachable
   defp verdict(needed, available) when needed <= available, do: :tight
   defp verdict(_needed, _available), do: :out_of_reach
 
-  # La pente mesuree sur l'historique d'ajustements, ramenee en fraction de
-  # vitesse critique par semaine. Nulle ou negative, elle ne peut pas servir a
-  # projeter une progression : on bascule alors sur le rythme generique.
-  defp weekly_gain(sport) do
-    with {:ok, projection} <- personal_trend(sport),
-         true <- projection > 0 do
-      {projection, :personal}
-    else
-      _no_trend -> {@generic_weekly_gain, :generic}
-    end
-  end
-
-  # La meme tendance que celle de la projection d'objectif, et pas un second
-  # calcul : `Soleus.Analytics.cs_trend/2` est la source unique. Deux rythmes
-  # de progression differents affiches dans la meme application seraient un
+  # Le modele de la projection d'objectif, et pas un second calcul :
+  # `Soleus.Analytics.progression/1` est la source unique. Deux rythmes de
+  # progression differents affiches dans la meme application seraient un
   # defaut visible — la page Predictions annoncerait « sans tendance » pendant
-  # que le plan promettrait des gains.
-  defp personal_trend(sport) do
-    with {:ok, trend} <- Analytics.cs_trend(sport),
-         %{cs_ms: cs} when is_number(cs) and cs > 0 <- Analytics.current_fit(sport) do
-      {:ok, trend.slope * 7 / cs}
-    else
-      _no_trend -> :error
+  # que le plan promettrait des gains. Sans tendance recente, le repli
+  # generique progresse en ligne droite.
+  defp progression(sport) do
+    case Analytics.progression(sport) do
+      {:ok, model} -> {model, :personal}
+      :error -> {%{weekly_gain: @generic_weekly_gain, tau_weeks: :infinity}, :generic}
     end
   end
 

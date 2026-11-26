@@ -142,6 +142,14 @@ de ce type ont été corrigés : projection contre prédictions, puis tendance d
 vitesse critique entre la projection et le plan. Deux chiffres contradictoires
 à l'écran coûtent plus cher que la précision théorique gagnée.
 
+**La tendance de vitesse critique se mesure sur douze semaines, pas sur un
+an.** Le volume de cet athlète varie fortement d'un mois à l'autre (de 2 à 11
+sorties) : sur douze mois, montées et creux s'annulent, la pente sort plate
+(R² 0,04) et le moteur retombait sur le rythme générique de 0,1 %/semaine —
+62 semaines annoncées pour un 10 km sous 50 minutes. La tendance récente est
+amortie (`Analytics.progression/1`) pour ne pas extrapoler une reprise après
+coupure. Plan et projection lisent ce même modèle.
+
 **Tailwind peut être tué par SIGKILL sur ce Mac** (exit 137, aucun CSS).
 `codesign -f -s - _build/tailwind-macos-arm64-*` puis relancer.
 

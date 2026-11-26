@@ -1740,9 +1740,10 @@ defmodule SoleusWeb.DashboardLive do
           <div class="px-5 pb-5">
             <.progression_chart fits={@fits} class="w-full" />
             <p class="mt-3 max-w-prose text-[11px] leading-relaxed text-faint">
-              La pente de cette courbe est ce que la projection extrapole. Les
-              paliers sont normaux : la vitesse critique ne bouge que lorsqu'un
-              effort record entre dans la fenetre glissante ou en sort.
+              La projection prolonge la pente des douze dernieres semaines, en
+              l'amortissant : une progression ralentit a mesure qu'on retrouve son
+              niveau. Les paliers sont normaux : la vitesse critique ne bouge que
+              lorsqu'un effort record entre dans la fenetre glissante ou en sort.
             </p>
           </div>
 
@@ -2058,14 +2059,14 @@ defmodule SoleusWeb.DashboardLive do
 
     ~H"""
     <div class="border-t border-line">
-      <.panel_head title="Tendance" note={"#{length(@fits)} ajustements"} />
+      <.panel_head title="Tendance" note="12 dernieres semaines" />
 
       <dl :if={@projection} class="grid grid-cols-2 gap-x-4 gap-y-4 px-5 pb-5">
         <.metric
-          label="gain d'allure"
+          label="gain d'allure cette semaine"
           value={"#{signed(@projection.weekly_pace_gain_s, 1)} s/km"}
         />
-        <.metric label="par semaine" value={confidence_label(@projection.confidence)} />
+        <.metric label="fiabilite" value={confidence_label(@projection.confidence)} />
         <.metric label="qualite de la tendance" value={"R2 #{number(@projection.r2, 3)}"} />
         <.metric label="points ajustes" value={number(@projection.sample_count, 0)} />
       </dl>

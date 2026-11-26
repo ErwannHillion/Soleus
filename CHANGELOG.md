@@ -114,6 +114,11 @@ fichier, au format [Keep a Changelog](https://keepachangelog.com/fr/1.0.0/).
 
 ### Fixed
 
+- Faisabilite d'un objectif et projections calees sur la tendance des douze
+  dernieres semaines, amortie, au lieu d'une droite sur un an : un volume
+  irregulier aplatissait la tendance annuelle et renvoyait au rythme generique
+  (62 semaines annoncees pour un 10 km sous 50 minutes, 11 avec la tendance
+  recente)
 - Le sélecteur de période met de nouveau en évidence la période affichée
 - FC moyenne des efforts records sur les fichiers à enregistrement intelligent :
   les secondes sans mesure étaient comptées comme des zéros, divisant la moyenne

@@ -37,6 +37,17 @@ defmodule Soleus.Analytics do
   # l'ajustement decrit un athlete qui n'existe plus.
   @fit_window_days 90
 
+  # Fenetre de la tendance de vitesse critique. Douze semaines plutot qu'un an :
+  # chez un coureur dont le volume varie d'un mois a l'autre, une droite sur
+  # douze mois additionne montees et creux et conclut a une progression nulle
+  # — c'est ce qui faisait annoncer 62 semaines pour un 10 km sous 50 minutes.
+  @trend_window_days 84
+
+  # Plafond du rythme de depart, en fraction de vitesse critique par semaine.
+  # Au dela, la pente mesure une reprise apres une coupure plutot qu'une
+  # progression, et l'extrapoler promettrait des gains qui ne viendront pas.
+  @max_weekly_gain 0.01
+
   # Les distances pour lesquelles on publie une prediction.
   @race_distances [1500.0, 3000.0, 5000.0, 10_000.0, 21_097.5, 42_195.0]
 
@@ -388,22 +399,20 @@ defmodule Soleus.Analytics do
   @doc """
   Projette la progression de la vitesse critique et date un objectif.
 
-  La methode, et ses limites, en clair : on ajuste une droite sur l'historique
-  de vitesse critique, on l'extrapole, et on recalcule le temps predit en
-  gardant la reserve anaerobie et l'exposant d'endurance a leur valeur
-  actuelle. L'intervalle vient de l'ecart-type residuel de cette droite.
+  La methode, et ses limites, en clair : on mesure la tendance recente de la
+  vitesse critique (voir `progression/1`), on la prolonge en l'amortissant, et
+  on recalcule le temps predit en gardant la reserve anaerobie et l'exposant
+  d'endurance a leur valeur actuelle.
 
-  C'est une extrapolation lineaire, donc elle suppose que la progression
-  continue au meme rythme. C'est faux a long terme — la progression sature
-  toujours — et le resultat doit se lire comme une tendance, pas comme une
-  promesse. Au dela de six mois, `horizon_days` cesse d'etre credible et la
-  fonction refuse de repondre.
+  Le resultat se lit comme une tendance, pas comme une promesse. Au dela de
+  six mois, `horizon_days` cesse d'etre credible et la fonction refuse de
+  repondre.
   """
   @spec project(number(), number(), keyword()) :: {:ok, map()} | {:error, atom()}
   def project(distance_m, goal_time_s, opts \\ []) do
     sport = Keyword.get(opts, :sport, "run")
     horizon = Keyword.get(opts, :horizon_days, 180)
-    history = fit_history(sport, Keyword.get(opts, :lookback_days, 365))
+    history = fit_history(sport, Keyword.get(opts, :lookback_days, @trend_window_days))
 
     with {:ok, trend} <- trend_of(history),
          %ModelFit{} = latest <- current_fit(sport),
@@ -425,13 +434,77 @@ defmodule Soleus.Analytics do
   calculer chacune la leur produirait deux rythmes de progression differents
   affiches dans la meme application.
 
-  La pente vient des moindres carres sur tout l'historique, et non de l'ecart
-  entre le premier et le dernier point : deux extremites bruitees suffiraient
-  a inventer une progression que le nuage ne montre pas.
+  La pente vient des moindres carres sur la fenetre, et non de l'ecart entre
+  le premier et le dernier point : deux extremites bruitees suffiraient a
+  inventer une progression que le nuage ne montre pas.
   """
   @spec cs_trend(String.t(), pos_integer()) :: {:ok, map()} | :error
-  def cs_trend(sport \\ "run", lookback_days \\ 365) do
+  def cs_trend(sport \\ "run", lookback_days \\ @trend_window_days) do
     sport |> fit_history(lookback_days) |> trend_of()
+  end
+
+  @doc """
+  Modele de progression de la vitesse critique, partage par la projection
+  d'objectif et par le plan d'entrainement.
+
+  Le rythme de depart est la tendance des douze dernieres semaines, ramenee en
+  fraction de vitesse critique par semaine et plafonnee a 1 %. Il n'est pas
+  prolonge en ligne droite : le gain ralentit de facon exponentielle, avec une
+  constante de temps egale a la fenetre mesuree. Une tendance ne vaut que sur
+  la duree ou on l'a observee, et une remise en forme s'essouffle a mesure
+  qu'on retrouve son niveau. Le gain cumule est donc borne par
+  `weekly_gain * tau_weeks`, au lieu de croitre sans fin.
+
+  Rend `:error` quand la tendance recente est absente ou nulle : l'appelant
+  decide alors s'il retombe sur un rythme generique.
+  """
+  @spec progression(String.t()) :: {:ok, map()} | :error
+  def progression(sport \\ "run") do
+    with {:ok, trend} <- cs_trend(sport),
+         %ModelFit{cs_ms: cs} when is_number(cs) and cs > 0 <- current_fit(sport),
+         {:ok, model} <- progression_of(trend, cs) do
+      {:ok, model}
+    else
+      _no_progression -> :error
+    end
+  end
+
+  defp progression_of(%{slope: slope} = trend, cs) when slope > 0 do
+    {:ok,
+     %{
+       weekly_gain: min(slope * 7 / cs, @max_weekly_gain),
+       tau_weeks: @trend_window_days / 7,
+       trend: trend
+     }}
+  end
+
+  defp progression_of(_trend, _cs), do: :error
+
+  @doc """
+  Gain cumule de vitesse critique, en fraction, apres `weeks` semaines.
+
+  Un modele dont `tau_weeks` vaut `:infinity` progresse en ligne droite :
+  c'est la forme du rythme generique de repli.
+  """
+  @spec cumulative_gain(map(), number()) :: float()
+  def cumulative_gain(_model, weeks) when weeks <= 0, do: 0.0
+  def cumulative_gain(%{weekly_gain: rate, tau_weeks: :infinity}, weeks), do: rate * weeks
+
+  def cumulative_gain(%{weekly_gain: rate, tau_weeks: tau}, weeks),
+    do: rate * tau * (1 - :math.exp(-weeks / tau))
+
+  @doc """
+  Semaines necessaires pour un gain cumule `gain`, ou `nil` s'il depasse le
+  plateau du modele.
+  """
+  @spec weeks_for_gain(map(), number()) :: float() | nil
+  def weeks_for_gain(_model, gain) when gain <= 0, do: 0.0
+  def weeks_for_gain(%{weekly_gain: rate}, _gain) when rate <= 0, do: nil
+  def weeks_for_gain(%{weekly_gain: rate, tau_weeks: :infinity}, gain), do: gain / rate
+
+  def weeks_for_gain(%{weekly_gain: rate, tau_weeks: tau}, gain) do
+    ceiling = rate * tau
+    if gain < ceiling, do: -tau * :math.log(1 - gain / ceiling)
   end
 
   # Au moins six ajustements etales sur quatre semaines. En dessous, la pente
@@ -455,63 +528,61 @@ defmodule Soleus.Analytics do
   end
 
   defp resolve_goal(trend, latest, distance_m, goal_time_s, horizon) do
-    today = Date.utc_today()
+    model =
+      case progression_of(trend, latest.cs_ms) do
+        {:ok, model} -> model
+        :error -> nil
+      end
 
-    # Le jour 0 vaut exactement la vitesse critique du dernier ajustement, et
-    # non la valeur que la droite de tendance prend aujourd'hui. La tendance ne
-    # sert qu'a fournir la pente.
-    #
-    # Sans cet ancrage, la droite passe legerement a cote du dernier point et
-    # la projection annonce "deja atteint" un objectif que le tableau des
-    # predictions, juste a cote, affiche comme non atteint. Deux chiffres qui se
-    # contredisent a l'ecran coutent plus cher que la precision theorique
-    # gagnee en gardant l'ordonnee de la regression.
-    cs_at = fn days -> latest.cs_ms + trend.slope * days end
+    goal = %{
+      trend: trend,
+      model: model,
+      distance_m: distance_m,
+      goal_time_s: goal_time_s,
+      cs_at: cs_at(latest.cs_ms, model),
+      time_at: time_at(latest, distance_m)
+    }
 
-    # Exactement la meme cascade que `predictions/3`, et non le modele de
-    # vitesse critique brut. Les faire diverger est ce qui faisait annoncer
-    # "10 km sous 50 minutes deja atteint" pendant que le tableau des
-    # predictions affichait 51:14 sur la meme ligne.
+    current = goal.time_at.(goal.cs_at.(0))
+
+    cond do
+      is_nil(current) -> {:error, :no_model}
+      current <= goal_time_s -> {:ok, built(:already_reached, 0, goal)}
+      is_nil(model) -> {:error, :no_progression}
+      true -> project_goal(goal, horizon)
+    end
+  end
+
+  defp project_goal(goal, horizon) do
+    case first_day_reaching(horizon, goal.cs_at, goal.time_at, goal.goal_time_s) do
+      nil -> {:error, :beyond_horizon}
+      days -> {:ok, built(:projected, days, goal)}
+    end
+  end
+
+  # Le jour 0 vaut exactement la vitesse critique du dernier ajustement, et non
+  # la valeur que la droite de tendance prend aujourd'hui. La tendance ne sert
+  # qu'a fournir le rythme.
+  #
+  # Sans cet ancrage, la droite passe legerement a cote du dernier point et la
+  # projection annonce "deja atteint" un objectif que le tableau des
+  # predictions, juste a cote, affiche comme non atteint. Deux chiffres qui se
+  # contredisent a l'ecran coutent plus cher que la precision theorique gagnee
+  # en gardant l'ordonnee de la regression.
+  defp cs_at(cs, nil), do: fn _days -> cs end
+  defp cs_at(cs, model), do: fn days -> cs * (1 + cumulative_gain(model, days / 7)) end
+
+  # Exactement la meme cascade que `predictions/3`, et non le modele de vitesse
+  # critique brut. Les faire diverger est ce qui faisait annoncer "10 km sous
+  # 50 minutes deja atteint" pendant que le tableau des predictions affichait
+  # 51:14 sur la meme ligne.
+  defp time_at(latest, distance_m) do
     exponent = latest.endurance_exponent || @literature_exponent
 
-    time_at = fn cs ->
+    fn cs ->
       if cs > 0 do
         predict_distance(distance_m, %{cs_ms: cs, d_prime_m: latest.d_prime_m}, exponent, [])
       end
-    end
-
-    current = time_at.(cs_at.(0))
-
-    cond do
-      is_nil(current) ->
-        {:error, :no_model}
-
-      current <= goal_time_s ->
-        {:ok,
-         built(:already_reached, 0, today, current, trend, cs_at.(0), distance_m, goal_time_s)}
-
-      trend.slope <= 0 ->
-        {:error, :no_progression}
-
-      true ->
-        first_day_reaching(horizon, cs_at, time_at, goal_time_s)
-        |> case do
-          nil ->
-            {:error, :beyond_horizon}
-
-          days ->
-            {:ok,
-             built(
-               :projected,
-               days,
-               Date.add(today, days),
-               time_at.(cs_at.(days)),
-               trend,
-               cs_at.(days),
-               distance_m,
-               goal_time_s
-             )}
-        end
     end
   end
 
@@ -522,22 +593,25 @@ defmodule Soleus.Analytics do
     Enum.find(1..horizon, fn day -> time_at.(cs_at.(day)) <= goal_time_s end)
   end
 
-  defp built(status, days, date, predicted, trend, cs, distance_m, goal_time_s) do
+  defp built(status, days, goal) do
+    cs = goal.cs_at.(days)
+
     %{
       status: status,
       days: days,
-      date: date,
-      distance_m: distance_m,
-      goal_time_s: goal_time_s,
-      predicted_time_s: predicted,
+      date: Date.add(Date.utc_today(), days),
+      distance_m: goal.distance_m,
+      goal_time_s: goal.goal_time_s,
+      predicted_time_s: goal.time_at.(cs),
       cs_ms: cs,
       # La pente en m/s par jour est illisible. Ramenee a la semaine et
       # exprimee en secondes d'allure au kilometre, elle devient une phrase :
-      # "tu gagnes trois secondes au kilometre par semaine".
-      weekly_pace_gain_s: weekly_pace_gain(trend.slope, cs),
-      confidence: confidence(trend),
-      r2: trend.r2,
-      sample_count: trend.n
+      # "tu gagnes trois secondes au kilometre par semaine". C'est le rythme
+      # de depart du modele, celui de cette semaine : il ralentit ensuite.
+      weekly_pace_gain_s: goal.model && weekly_pace_gain(goal.model.weekly_gain * cs / 7, cs),
+      confidence: confidence(goal.trend),
+      r2: goal.trend.r2,
+      sample_count: goal.trend.n
     }
   end
 

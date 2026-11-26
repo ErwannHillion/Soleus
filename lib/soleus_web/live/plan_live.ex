@@ -13,6 +13,7 @@ defmodule SoleusWeb.PlanLive do
   import SoleusWeb.Dock
   import SoleusWeb.Viz
 
+  alias Soleus.Analytics
   alias Soleus.Analytics.Pace
   alias Soleus.Coaching.{Feasibility, Plan, Target}
 
@@ -278,8 +279,9 @@ defmodule SoleusWeb.PlanLive do
         <p class="max-w-prose text-[11px] leading-relaxed text-faint">
           <span :if={@assessment.gain_source == :personal}>
             Progression estimee a partir de <strong class="text-dim">ta</strong>
-            tendance mesuree : {Float.round(@assessment.weekly_gain * 100, 2)} % de vitesse
-            critique par semaine.
+            tendance des douze dernieres semaines : {Float.round(@assessment.weekly_gain * 100, 2)} % de vitesse critique par
+            semaine au depart, en ralentissant ensuite — une progression
+            s'essouffle a mesure qu'on retrouve son niveau.
           </span>
           <span :if={@assessment.gain_source == :generic}>
             Ton historique ne porte pas de tendance exploitable, donc la
@@ -294,8 +296,16 @@ defmodule SoleusWeb.PlanLive do
           class="max-w-prose text-[11px] leading-relaxed"
           style="color: var(--color-fatigue)"
         >
-          Il faudrait {round(@assessment.weeks_needed)} semaines pour atteindre ce
-          temps, contre {@assessment.weeks_available} disponibles. Le plan ci-dessous
+          <span :if={is_number(@assessment.weeks_needed)}>
+            Il faudrait {round(@assessment.weeks_needed)} semaines pour atteindre ce
+            temps, contre {@assessment.weeks_available} disponibles.
+          </span>
+          <span :if={@assessment.weeks_needed == :never}>
+            Ce temps depasse ce que ta tendance actuelle permet de projeter :
+            il faudra une nouvelle phase de progression, mesuree, avant de pouvoir
+            le dater.
+          </span>
+          Le plan ci-dessous
           vise donc {Pace.format_duration(@assessment.achievable_time_s)}, qui est ce
           que la progression permet reellement.
         </p>
@@ -432,9 +442,9 @@ defmodule SoleusWeb.PlanLive do
   defp verdict_bar(:tight), do: "border-t-fatigue"
   defp verdict_bar(_other), do: "border-t-form"
 
-  defp projected(%{current_cs: cs, weekly_gain: gain, weeks_available: weeks})
+  defp projected(%{current_cs: cs, model: model, weeks_available: weeks})
        when is_number(cs),
-       do: cs + cs * gain * weeks
+       do: cs * (1 + Analytics.cumulative_gain(model, weeks))
 
   defp projected(_assessment), do: nil
 
