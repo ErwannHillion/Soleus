@@ -397,6 +397,30 @@ defmodule Soleus.Training do
     |> Repo.all()
   end
 
+  @doc """
+  Tous les efforts records de type « distance », du plus ancien au plus recent.
+
+  Sert au back-test du moteur : parcourus dans l'ordre, ils permettent de
+  retrouver quel effort battait le record du moment, donc une performance
+  reellement maximale a confronter a la prediction d'alors.
+  """
+  @spec distance_efforts(String.t()) :: [map()]
+  def distance_efforts(sport \\ "run") do
+    from(e in BestEffort,
+      join: a in Activity,
+      on: a.id == e.activity_id,
+      where: e.kind == "distance" and a.sport == ^sport,
+      order_by: [asc: a.local_date, asc: e.duration_s],
+      select: %{
+        distance_m: e.distance_m,
+        duration_s: e.duration_s,
+        local_date: a.local_date,
+        activity_id: e.activity_id
+      }
+    )
+    |> Repo.all()
+  end
+
   @doc "Totaux par jour, pour l'agregation de charge."
   @spec daily_totals(Date.t(), Date.t()) :: [map()]
   def daily_totals(from, to) do

@@ -47,4 +47,56 @@ defmodule Soleus.AnalyticsTest do
       assert_in_delta Analytics.weeks_for_gain(linear, 0.062), 62.0, 1.0e-9
     end
   end
+
+  describe "back-test du moteur (backtest/2)" do
+    test "confronte un record a la prediction du modele de la veille" do
+      efforts = [
+        %{distance_m: 5000.0, duration_s: 1450, local_date: ~D[2025-06-10], activity_id: 7}
+      ]
+
+      fits = [
+        %{fitted_on: ~D[2025-06-09], predictions: %{"5000" => 1500.0}}
+      ]
+
+      assert [point] = Analytics.backtest(efforts, fits)
+      assert point.predicted_s == 1500.0
+      assert point.actual_s == 1450.0
+      # Predit plus lent que couru : erreur positive, le moteur sous-estimait.
+      assert_in_delta point.error, (1500.0 - 1450.0) / 1450.0, 1.0e-9
+      assert point.activity_id == 7
+    end
+
+    test "ne garde que les efforts qui etaient des records a l'instant ou ils sont courus" do
+      efforts = [
+        %{distance_m: 5000.0, duration_s: 1500, local_date: ~D[2025-06-02], activity_id: 1},
+        # Plus lent que le record du moment : un kilometre tranquille, ignore.
+        %{distance_m: 5000.0, duration_s: 1550, local_date: ~D[2025-06-09], activity_id: 2},
+        %{distance_m: 5000.0, duration_s: 1480, local_date: ~D[2025-06-16], activity_id: 3}
+      ]
+
+      fits = [
+        %{fitted_on: ~D[2025-06-15], predictions: %{"5000" => 1490.0}},
+        %{fitted_on: ~D[2025-06-08], predictions: %{"5000" => 1495.0}},
+        %{fitted_on: ~D[2025-06-01], predictions: %{"5000" => 1520.0}}
+      ]
+
+      points = Analytics.backtest(efforts, fits)
+
+      # Du plus recent au plus ancien, et l'effort non maximal est absent.
+      assert Enum.map(points, & &1.date) == [~D[2025-06-16], ~D[2025-06-02]]
+      assert Enum.map(points, & &1.activity_id) == [3, 1]
+    end
+
+    test "ignore un record anterieur au premier ajustement, faute de modele a confronter" do
+      efforts = [
+        %{distance_m: 5000.0, duration_s: 1500, local_date: ~D[2025-05-01], activity_id: 1}
+      ]
+
+      fits = [
+        %{fitted_on: ~D[2025-06-01], predictions: %{"5000" => 1500.0}}
+      ]
+
+      assert Analytics.backtest(efforts, fits) == []
+    end
+  end
 end

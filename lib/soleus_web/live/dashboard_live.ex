@@ -269,6 +269,7 @@ defmodule SoleusWeb.DashboardLive do
     |> assign(:previous_averages, Health.averages(Date.add(since, -days), since))
     |> assign(:signals, Signals.all(sport))
     |> assign(:readiness, Signals.readiness())
+    |> assign(:calibration, Analytics.calibration(sport))
     |> assign(:zones, Training.zone_distribution(sport, since, until))
     |> assign(:zone_floors, Training.athlete().hr_zone_floors)
     |> assign(:derived_zones, Zones.derive(sport))
@@ -1862,8 +1863,115 @@ defmodule SoleusWeb.DashboardLive do
           <.goals_panel goals={@goals} />
         </section>
       </div>
+
+      <.calibration_panel calibration={@calibration} />
     </div>
     """
+  end
+
+  # -- calibration ------------------------------------------------------------
+
+  attr :calibration, :list, required: true
+
+  # La confrontation la plus directe du moteur : sa prediction d'alors contre le
+  # temps reellement couru, chaque fois qu'un record est tombe. Le tableau se
+  # lit du plus recent au plus ancien ; l'ecart est colore pour reperer d'un
+  # coup d'oeil ou le modele derape.
+  defp calibration_panel(assigns) do
+    ~H"""
+    <section class="card">
+      <.panel_head title="Calibration du moteur" note={calibration_note(@calibration)} />
+
+      <p :if={@calibration == []} class="px-5 pb-5 text-[11px] leading-relaxed text-faint">
+        Aucun record anterieur a un ajustement du modele pour l'instant : le
+        back-test s'etoffe a mesure que de nouveaux records tombent.
+      </p>
+
+      <div :if={@calibration != []} class="overflow-x-auto px-4 pb-4">
+        <table class="w-full num text-sm">
+          <thead>
+            <tr class="label border-b border-line text-left">
+              <th class="px-2 py-2 font-medium">Date</th>
+              <th class="px-2 py-2 font-medium">Distance</th>
+              <th class="px-2 py-2 text-right font-medium">Predit</th>
+              <th class="px-2 py-2 text-right font-medium">Couru</th>
+              <th class="px-2 py-2 text-right font-medium">Ecart</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr :for={point <- @calibration} class="row-hover border-b border-line/40">
+              <td class="px-2 py-2 text-faint">{format_date(point.date)}</td>
+              <td class="px-2 py-2">
+                <.link navigate={~p"/seance/#{point.activity_id}"} class="text-text hover:text-signal">
+                  {distance_label(point.distance_m)}
+                </.link>
+              </td>
+              <td class="px-2 py-2 text-right text-dim">
+                {Pace.format_duration(round(point.predicted_s))}
+              </td>
+              <td class="px-2 py-2 text-right text-text">
+                {Pace.format_duration(round(point.actual_s))}
+              </td>
+              <td
+                class="px-2 py-2 text-right font-semibold"
+                style={"color: #{error_color(point.error)}"}
+              >
+                {format_error(point.error)}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+
+        <p class="mt-3 px-2 text-[10px] leading-relaxed text-faint">
+          Ecart positif : le moteur te voyait plus lent que ta course — il te
+          sous-estimait. Chaque prediction est celle du modele ajuste la veille,
+          avant que la performance n'entre dans sa fenetre.
+        </p>
+      </div>
+    </section>
+    """
+  end
+
+  defp calibration_note([]), do: nil
+
+  defp calibration_note(points) do
+    median = points |> Enum.map(&abs(&1.error)) |> median()
+    "#{length(points)} records · ecart median #{Float.round(median * 100, 1)} %"
+  end
+
+  defp median([]), do: 0.0
+
+  defp median(values) do
+    sorted = Enum.sort(values)
+    count = length(sorted)
+    middle = div(count, 2)
+
+    if rem(count, 2) == 1 do
+      Enum.at(sorted, middle)
+    else
+      (Enum.at(sorted, middle - 1) + Enum.at(sorted, middle)) / 2
+    end
+  end
+
+  defp distance_label(meters) do
+    case round(meters) do
+      1500 -> "1500 m"
+      3000 -> "3000 m"
+      5000 -> "5 km"
+      10_000 -> "10 km"
+      21_098 -> "Semi"
+      42_195 -> "Marathon"
+      other -> "#{Float.round(other / 1000, 1)} km"
+    end
+  end
+
+  defp error_color(error) when abs(error) <= 0.03, do: "var(--color-form)"
+  defp error_color(error) when abs(error) <= 0.07, do: "var(--color-fatigue)"
+  defp error_color(_error), do: "var(--color-alert)"
+
+  defp format_error(error) do
+    pct = Float.round(error * 100, 1)
+    if pct > 0, do: "+#{pct} %", else: "#{pct} %"
   end
 
   defp view_title(:home), do: "Vue d'ensemble"

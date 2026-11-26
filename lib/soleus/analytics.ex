@@ -394,6 +394,96 @@ defmodule Soleus.Analytics do
     end
   end
 
+  # -- calibration ------------------------------------------------------------
+
+  @doc """
+  Back-test du moteur : sa prediction d'alors contre l'effort reel.
+
+  Le projet corrige deja ses contradictions internes (projection contre
+  prediction, plan contre projection). Restait la confrontation la plus directe
+  : le moteur dit-il vrai face a la realite ? Chaque fois que l'athlete a battu
+  son record sur une distance, on reprend le modele ajuste **la veille** — donc
+  avant que la performance n'entre dans sa fenetre — et on lit le temps qu'il
+  predisait. L'ecart au temps couru est l'erreur du moteur ce jour-la.
+
+  On ne retient que les efforts qui etaient des records a l'instant ou ils ont
+  ete courus : une prediction se juge contre une performance maximale, pas
+  contre un kilometre tranquille au milieu d'une sortie longue. Les efforts
+  anterieurs au premier ajustement sont ignores, faute de modele a confronter.
+
+  `backtest/2` est la forme pure, testable sans base.
+  """
+  @spec calibration(String.t()) :: [map()]
+  def calibration(sport \\ "run") do
+    backtest(Training.distance_efforts(sport), model_fits_desc(sport))
+  end
+
+  @doc false
+  @spec backtest([map()], [map()]) :: [map()]
+  def backtest(efforts, fits) do
+    efforts
+    |> progressive_bests()
+    |> Enum.map(&backtest_point(&1, fits))
+    |> Enum.reject(&is_nil/1)
+    |> Enum.reverse()
+  end
+
+  # Parcours chronologique : un effort n'est garde que s'il bat le meilleur
+  # temps vu jusque-la sur sa distance. Les efforts sont deja ordonnes par date
+  # puis par duree, donc le plus rapide d'une meme journee passe en premier.
+  defp progressive_bests(efforts) do
+    efforts
+    |> Enum.reduce({%{}, []}, fn effort, {best, kept} ->
+      case Map.get(best, effort.distance_m) do
+        previous when is_integer(previous) and previous <= effort.duration_s ->
+          {best, kept}
+
+        _new_best ->
+          {Map.put(best, effort.distance_m, effort.duration_s), [effort | kept]}
+      end
+    end)
+    |> elem(1)
+    |> Enum.reverse()
+  end
+
+  defp backtest_point(effort, fits) do
+    key = format_key(effort.distance_m)
+    cutoff = Date.add(effort.local_date, -1)
+
+    fit =
+      Enum.find(fits, fn fit ->
+        Date.compare(fit.fitted_on, cutoff) != :gt and is_number(fit.predictions[key])
+      end)
+
+    case fit do
+      nil ->
+        nil
+
+      %{predictions: predictions, fitted_on: fitted_on} ->
+        predicted = predictions[key] * 1.0
+        actual = effort.duration_s * 1.0
+
+        %{
+          date: effort.local_date,
+          distance_m: effort.distance_m,
+          actual_s: actual,
+          predicted_s: predicted,
+          error: (predicted - actual) / actual,
+          fitted_on: fitted_on,
+          activity_id: effort.activity_id
+        }
+    end
+  end
+
+  defp model_fits_desc(sport) do
+    Repo.all(
+      from f in ModelFit,
+        where: f.sport == ^sport and f.window_days == @fit_window_days,
+        order_by: [desc: f.fitted_on],
+        select: %{fitted_on: f.fitted_on, predictions: f.predictions}
+    )
+  end
+
   # -- projection -------------------------------------------------------------
 
   @doc """

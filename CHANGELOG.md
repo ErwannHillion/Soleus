@@ -20,6 +20,9 @@ fichier, au format [Keep a Changelog](https://keepachangelog.com/fr/1.0.0/).
 
 ### Added
 
+- Calibration du moteur sur la page prédictions : back-test confrontant, pour
+  chaque record battu, la prédiction du modèle de la veille au temps réellement
+  couru, avec l'écart médian et le détail par distance
 - Disponibilité du jour sur l'accueil : score composite recoupant variabilité
   cardiaque, fréquence au repos, sommeil et forme (TSB), chaque composante
   située sur les lignes de base personnelles et détaillée à côté du score
