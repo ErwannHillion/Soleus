@@ -1,5 +1,11 @@
 import * as L from "../vendor/leaflet.js";
 
+// Vue par defaut : Paris au centre, a l'echelle de la ville. On ne cadre pas
+// automatiquement sur l'ensemble des traces — une seule sortie en vacances
+// dezoomerait toute la carte. L'athlete court ici ; c'est ici qu'elle s'ouvre.
+const PARIS = [48.8566, 2.3522];
+const CITY_ZOOM = 12;
+
 // Carte d'ensemble de tous les parcours, sur fond OpenStreetMap.
 //
 // Pas de couche de chaleur dediee : chaque sortie est une polyligne volt peu
@@ -39,7 +45,7 @@ export const RouteMap = {
       zoomControl: true,
       attributionControl: true,
       scrollWheelZoom: false,
-    });
+    }).setView(PARIS, CITY_ZOOM);
 
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       maxZoom: 18,
@@ -63,7 +69,6 @@ export const RouteMap = {
     }
 
     group.addTo(this.map);
-    this.map.fitBounds(group.getBounds(), { padding: [18, 18] });
   },
 
   readRoutes() {
