@@ -421,6 +421,35 @@ defmodule Soleus.Training do
     |> Repo.all()
   end
 
+  @doc """
+  Dynamiques de course par seance sur une plage, pour en suivre la derive.
+
+  Une seule ligne par seance, sa moyenne telle que la montre l'a enregistree —
+  cadence en pas d'un seul pied, a doubler a l'affichage. Seules les seances qui
+  portent au moins une de ces mesures sont rendues : elles demandent un capteur
+  compatible, souvent absent, et un trou doit rester un trou.
+  """
+  @spec dynamics_series(String.t(), Date.t(), Date.t()) :: [map()]
+  def dynamics_series(sport, from, to) do
+    from(a in Activity,
+      where: a.sport == ^sport and a.local_date >= ^from and a.local_date <= ^to,
+      where:
+        not is_nil(a.avg_cadence) or not is_nil(a.vertical_oscillation_mm) or
+          not is_nil(a.stance_time_ms) or not is_nil(a.step_length_mm) or
+          not is_nil(a.vertical_ratio),
+      order_by: [asc: a.local_date, asc: a.started_at],
+      select: %{
+        date: a.local_date,
+        cadence: a.avg_cadence,
+        oscillation: a.vertical_oscillation_mm,
+        stance: a.stance_time_ms,
+        step: a.step_length_mm,
+        ratio: a.vertical_ratio
+      }
+    )
+    |> Repo.all()
+  end
+
   @doc "Totaux par jour, pour l'agregation de charge."
   @spec daily_totals(Date.t(), Date.t()) :: [map()]
   def daily_totals(from, to) do

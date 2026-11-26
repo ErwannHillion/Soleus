@@ -270,6 +270,7 @@ defmodule SoleusWeb.DashboardLive do
     |> assign(:signals, Signals.all(sport))
     |> assign(:readiness, Signals.readiness())
     |> assign(:calibration, Analytics.calibration(sport))
+    |> assign(:dynamics, Training.dynamics_series(sport, since, until))
     |> assign(:zones, Training.zone_distribution(sport, since, until))
     |> assign(:zone_floors, Training.athlete().hr_zone_floors)
     |> assign(:derived_zones, Zones.derive(sport))
@@ -317,6 +318,7 @@ defmodule SoleusWeb.DashboardLive do
         <.view_sessions :if={@live_action == :sessions} {assigns} />
         <.view_curve :if={@live_action == :curve} {assigns} />
         <.view_body :if={@live_action == :body} {assigns} />
+        <.view_gait :if={@live_action == :gait} {assigns} />
         <.view_compare :if={@live_action == :compare} {assigns} />
         <.view_predictions :if={@live_action == :predictions} {assigns} />
       </main>
@@ -1974,11 +1976,86 @@ defmodule SoleusWeb.DashboardLive do
     if pct > 0, do: "+#{pct} %", else: "#{pct} %"
   end
 
+  # -- dynamiques de course ---------------------------------------------------
+
+  # La page seance montre les dynamiques a l'unite ; ici on suit leur derive sur
+  # la periode. Une cadence qui s'effondre ou une oscillation qui monte en fin
+  # de bloc trahissent la fatigue avant que l'allure ne bouge.
+  defp view_gait(assigns) do
+    assigns = assign(assigns, :metrics, gait_metrics(assigns.dynamics))
+
+    ~H"""
+    <div class="board min-h-full">
+      <section :if={@metrics == []} class="card">
+        <.panel_head title="Dynamiques de course" note="foulee" />
+        <p class="px-5 pb-5 text-[11px] leading-relaxed text-faint">
+          Aucune dynamique de course sur la periode. Ces mesures demandent un
+          capteur compatible — ceinture HRM-Pro ou capteur de foulee ; sans lui,
+          la montre ne les enregistre pas.
+        </p>
+      </section>
+
+      <div :if={@metrics != []} class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        <.gait_card :for={metric <- @metrics} metric={metric} />
+      </div>
+    </div>
+    """
+  end
+
+  attr :metric, :map, required: true
+
+  defp gait_card(assigns) do
+    ~H"""
+    <div class="card px-5 py-4">
+      <div class="label">{@metric.label}</div>
+      <div class="display mt-2 text-[2.25rem] text-text">
+        {fmt_metric(@metric.latest, @metric.decimals)}<span class="ml-1 text-sm font-medium text-faint">{@metric.unit}</span>
+      </div>
+      <div class="mt-1 text-xs text-faint">
+        mediane {fmt_metric(@metric.median, @metric.decimals)} {@metric.unit} · derniere seance mesuree
+      </div>
+      <.sparkline values={@metric.values} class="mt-3 h-10 w-full" />
+    </div>
+    """
+  end
+
+  # La cadence est enregistree en pas d'un seul pied : on la double pour
+  # l'afficher comme sur la page seance. L'oscillation passe en centimetres.
+  defp gait_metrics(series) do
+    [
+      %{key: :cadence, label: "Cadence", unit: "pas/min", decimals: 0, scale: 2.0},
+      %{key: :step, label: "Longueur de foulee", unit: "mm", decimals: 0, scale: 1.0},
+      %{key: :stance, label: "Temps de contact", unit: "ms", decimals: 0, scale: 1.0},
+      %{key: :oscillation, label: "Oscillation verticale", unit: "cm", decimals: 1, scale: 0.1},
+      %{key: :ratio, label: "Ratio vertical", unit: "%", decimals: 1, scale: 1.0}
+    ]
+    |> Enum.flat_map(fn spec ->
+      values = Enum.map(series, &scaled(Map.get(&1, spec.key), spec.scale))
+
+      case Enum.reject(values, &is_nil/1) do
+        [] ->
+          []
+
+        present ->
+          [
+            Map.merge(spec, %{values: values, latest: List.last(present), median: median(present)})
+          ]
+      end
+    end)
+  end
+
+  defp scaled(nil, _scale), do: nil
+  defp scaled(value, scale), do: value * scale
+
+  defp fmt_metric(value, 0), do: value |> round() |> Integer.to_string()
+  defp fmt_metric(value, decimals), do: value |> Float.round(decimals) |> to_string()
+
   defp view_title(:home), do: "Vue d'ensemble"
   defp view_title(:form), do: "Forme"
   defp view_title(:sessions), do: "Seances"
   defp view_title(:curve), do: "Courbe vitesse-duree"
   defp view_title(:body), do: "Corps"
+  defp view_title(:gait), do: "Dynamiques de course"
   defp view_title(:compare), do: "Comparaison"
   defp view_title(:predictions), do: "Predictions"
 

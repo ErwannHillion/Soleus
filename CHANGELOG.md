@@ -20,6 +20,9 @@ fichier, au format [Keep a Changelog](https://keepachangelog.com/fr/1.0.0/).
 
 ### Added
 
+- Page Foulée : tendance des dynamiques de course (cadence, longueur de foulée,
+  temps de contact au sol, oscillation et ratio verticaux) sur la période, pour
+  repérer une dérive que l'allure ne montre pas encore
 - Calibration du moteur sur la page prédictions : back-test confrontant, pour
   chaque record battu, la prédiction du modèle de la veille au temps réellement
   couru, avec l'écart médian et le détail par distance
