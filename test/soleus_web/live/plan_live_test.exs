@@ -81,4 +81,35 @@ defmodule SoleusWeb.PlanLiveTest do
 
     refute html =~ "Les seances"
   end
+
+  describe "plan suivi" do
+    test "suivre le plan l'enregistre, l'abandonner l'efface", %{conn: conn} do
+      {:ok, live, html} = live(conn, ~p"/plan")
+      refute html =~ "Suivi du plan"
+
+      html = live |> element("button", "Suivre ce plan") |> render_click()
+
+      assert html =~ "Suivi du plan"
+      assert html =~ "Suivre celui-ci a la place"
+      assert %Soleus.Coaching.AdoptedPlan{} = adopted = Soleus.Coaching.active_plan()
+      assert adopted.distance_m == 10_000.0
+
+      assert List.last(adopted.weeks)["start"] |> Date.from_iso8601!() |> Date.add(6) ==
+               Date.add(Date.utc_today(), 84)
+
+      html = live |> element("button", "Abandonner") |> render_click()
+
+      refute html =~ "Suivi du plan"
+      assert Soleus.Coaching.active_plan() == nil
+    end
+
+    test "un plan suivi survit au rechargement de la page", %{conn: conn} do
+      {:ok, live, _html} = live(conn, ~p"/plan")
+      live |> element("button", "Suivre ce plan") |> render_click()
+
+      {:ok, _live, html} = live(conn, ~p"/plan")
+
+      assert html =~ "Suivi du plan"
+    end
+  end
 end

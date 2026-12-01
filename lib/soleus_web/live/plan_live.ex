@@ -15,6 +15,8 @@ defmodule SoleusWeb.PlanLive do
 
   alias Soleus.Analytics
   alias Soleus.Analytics.Pace
+  alias Soleus.Analytics.SessionKind
+  alias Soleus.Coaching
   alias Soleus.Coaching.{Feasibility, Plan, Target}
 
   # Distances proposees, avec leur denivele usuel a titre indicatif. L'athlete
@@ -32,10 +34,36 @@ defmodule SoleusWeb.PlanLive do
      socket
      |> assign(:page_title, "Plan")
      |> assign(:params, default_params())
-     |> compute()}
+     |> compute()
+     |> load_adopted()}
+  end
+
+  # Le plan suivi est relu a chaque adoption ou abandon, jamais modifie en
+  # place : c'est une copie figee, pas un etat de la page.
+  defp load_adopted(socket) do
+    case Coaching.active_plan() do
+      nil -> assign(socket, adopted: nil, adherence: nil)
+      plan -> assign(socket, adopted: plan, adherence: Coaching.adherence(plan))
+    end
   end
 
   @impl true
+  def handle_event("adopt", _params, %{assigns: %{plan: %{weeks: [_ | _]} = plan}} = socket) do
+    race = Map.put(socket.assigns.race, :goal_time, socket.assigns.goal_time)
+
+    case Coaching.adopt(plan, race) do
+      {:ok, _adopted} -> {:noreply, load_adopted(socket)}
+      {:error, _changeset} -> {:noreply, assign(socket, :error, "Le plan n'a pas pu etre suivi")}
+    end
+  end
+
+  def handle_event("adopt", _params, socket), do: {:noreply, socket}
+
+  def handle_event("abandon", _params, socket) do
+    :ok = Coaching.abandon()
+    {:noreply, load_adopted(socket)}
+  end
+
   def handle_event("change", params, socket) do
     merged =
       Map.merge(socket.assigns.params, %{
@@ -174,6 +202,8 @@ defmodule SoleusWeb.PlanLive do
       </header>
 
       <main class="board flex-1 overflow-y-auto pb-28">
+        <.adherence_panel :if={@adopted} adopted={@adopted} adherence={@adherence} />
+
         <form id="plan-form" phx-change="change" class="card px-5 py-4">
           <div class="flex flex-wrap items-end gap-x-8 gap-y-4">
             <.field label="Date de course">
@@ -229,7 +259,12 @@ defmodule SoleusWeb.PlanLive do
           target={@params.target}
         />
 
-        <.plan_table :if={@plan && @plan.weeks != []} plan={@plan} race={@race} />
+        <.plan_table
+          :if={@plan && @plan.weeks != []}
+          plan={@plan}
+          race={@race}
+          adopted?={not is_nil(@adopted)}
+        />
       </main>
 
       <.dock current={:plan} />
@@ -316,17 +351,28 @@ defmodule SoleusWeb.PlanLive do
 
   attr :plan, :map, required: true
   attr :race, :map, required: true
+  attr :adopted?, :boolean, default: false
 
   defp plan_table(assigns) do
     ~H"""
     <section class="card">
-      <div class="flex items-baseline justify-between gap-4 px-5 pb-3 pt-4">
+      <div class="flex flex-wrap items-center justify-between gap-4 px-5 pb-3 pt-4">
         <h2 class="text-sm font-semibold text-text">Les seances</h2>
-        <span class="text-[11px] font-medium text-faint">
-          {@plan.frequency} par semaine · charge {round(@plan.start_weekly_load)} → {round(
-            @plan.peak_weekly_load
-          )}
-        </span>
+        <div class="flex items-center gap-4">
+          <span class="text-[11px] font-medium text-faint">
+            {@plan.frequency} par semaine · charge {round(@plan.start_weekly_load)} → {round(
+              @plan.peak_weekly_load
+            )}
+          </span>
+          <button
+            type="button"
+            phx-click="adopt"
+            data-confirm={@adopted? && "Remplacer le plan suivi par celui-ci ?"}
+            class="segment segment-active"
+          >
+            {if @adopted?, do: "Suivre celui-ci a la place", else: "Suivre ce plan"}
+          </button>
+        </div>
       </div>
 
       <div class="px-5 pb-2">
@@ -386,6 +432,136 @@ defmodule SoleusWeb.PlanLive do
     </section>
     """
   end
+
+  attr :adopted, :map, required: true
+  attr :adherence, :map, required: true
+
+  # Le plan suivi face au realise. Les semaines a venir n'apparaissent pas :
+  # il n'y a rien a confronter, et le plan complet reste lisible plus bas.
+  defp adherence_panel(assigns) do
+    ~H"""
+    <section class="card card-signal">
+      <div class="flex flex-wrap items-center justify-between gap-4 px-5 pb-3 pt-4">
+        <div>
+          <h2 class="text-sm font-semibold text-text">Suivi du plan</h2>
+          <span class="text-[11px] font-medium text-faint">
+            {Pace.distance_label(@adopted.distance_m)} le {long_date(@adopted.race_date)}
+            <span :if={@adopted.goal_time_s}>
+              · objectif {Pace.format_duration(@adopted.goal_time_s)}
+            </span>
+            · suivi depuis le {long_date(@adopted.adopted_on)}
+          </span>
+        </div>
+        <button
+          type="button"
+          phx-click="abandon"
+          data-confirm="Ne plus suivre ce plan ?"
+          class="segment border border-line"
+        >
+          Abandonner
+        </button>
+      </div>
+
+      <div :if={@adherence.summary} class="grid grid-cols-2 gap-2 px-4 pb-2 md:grid-cols-4">
+        <.stat
+          label="seances faites"
+          value={"#{@adherence.summary.done} / #{@adherence.summary.planned}"}
+          note={"sur #{@adherence.summary.weeks} semaine(s) terminee(s)"}
+          tone="signal"
+        />
+        <.stat
+          label="seances respectees"
+          value={percent(@adherence.summary.matched, @adherence.summary.planned)}
+          note="du type prescrit"
+        />
+        <.stat
+          label="charge realisee"
+          value={ratio_text(@adherence.summary.load_ratio)}
+          note="de la charge prevue"
+          tone={load_tone(@adherence.summary.load_ratio)}
+        />
+        <.stat
+          label="footings trop rapides"
+          value={Integer.to_string(@adherence.summary.too_fast)}
+          note="plus de 8 % au-dessus de l'allure facile"
+          tone={if @adherence.summary.too_fast > 0, do: "fatigue", else: "text"}
+        />
+      </div>
+
+      <p :if={@adherence.weeks == []} class="px-5 pb-5 text-[11px] text-faint">
+        Le plan commence le {long_date(first_start(@adopted))} : rien a confronter pour l'instant.
+      </p>
+
+      <ul :if={@adherence.weeks != []} class="divide-y divide-line px-5 pb-3 pt-1">
+        <li
+          :for={week <- Enum.reverse(@adherence.weeks)}
+          class="grid grid-cols-[3rem_1fr] items-center gap-x-4 gap-y-1 py-2.5 md:grid-cols-[3rem_7rem_6rem_minmax(0,1fr)_minmax(0,1.4fr)]"
+        >
+          <span class="display text-xl text-text">S{week.index}</span>
+          <span class="num text-[11px] text-faint">
+            {span(week.start, week.finish)}
+            <span :if={week.status == :current} class="text-signal">· en cours</span>
+          </span>
+          <span class="num text-xs text-text">
+            {week.done_count} / {week.planned_count} <span class="text-faint">seances</span>
+          </span>
+          <div class="flex items-center gap-2">
+            <.hbar
+              percent={load_percent(week)}
+              color={
+                if week.done_load > week.planned_load * 1.1,
+                  do: "var(--color-fatigue)",
+                  else: "var(--color-signal)"
+              }
+              class="h-1.5 flex-1"
+            />
+            <span class="num w-20 text-right text-[11px] text-faint">
+              {round(week.done_load)} / {round(week.planned_load)}
+            </span>
+          </div>
+          <span class="text-[11px] leading-snug text-faint">
+            {week_note(week)}
+          </span>
+        </li>
+      </ul>
+    </section>
+    """
+  end
+
+  defp first_start(%{weeks: [first | _]}), do: Date.from_iso8601!(first["start"])
+  defp first_start(%{race_date: date}), do: date
+
+  defp percent(_part, 0), do: "—"
+  defp percent(part, whole), do: "#{round(part / whole * 100)} %"
+
+  defp ratio_text(nil), do: "—"
+  defp ratio_text(ratio), do: "#{round(ratio * 100)} %"
+
+  defp load_tone(ratio) when is_number(ratio) and ratio > 1.15, do: "fatigue"
+  defp load_tone(ratio) when is_number(ratio) and ratio < 0.7, do: "alert"
+  defp load_tone(_ratio), do: "form"
+
+  defp load_percent(%{planned_load: planned}) when planned <= 0, do: 0
+  defp load_percent(%{planned_load: planned, done_load: done}), do: min(done / planned * 100, 100)
+
+  defp week_note(%{missing: [], too_fast: 0, status: :done}), do: "conforme au plan"
+  defp week_note(%{missing: [], too_fast: 0}), do: "rien a signaler pour l'instant"
+
+  defp week_note(week) do
+    missing =
+      case week.missing do
+        [] -> nil
+        kinds -> "manque : " <> Enum.map_join(kinds, ", ", &SessionKind.label/1)
+      end
+
+    fast = if week.too_fast > 0, do: "#{week.too_fast} footing(s) trop rapide(s)"
+
+    [missing, fast] |> Enum.reject(&is_nil/1) |> Enum.join(" · ")
+  end
+
+  @months ~w(janv. fevr. mars avr. mai juin juil. aout sept. oct. nov. dec.)
+
+  defp long_date(date), do: "#{date.day} #{Enum.at(@months, date.month - 1)} #{date.year}"
 
   # -- briques -----------------------------------------------------------------
 
@@ -451,19 +627,12 @@ defmodule SoleusWeb.PlanLive do
   defp number(nil, _precision), do: "—"
   defp number(value, precision), do: value |> Float.round(precision) |> to_string()
 
-  # La derniere semaine du plan se termine le jour de la course ; on remonte
-  # de la pour dater chaque semaine. Compter en avant depuis aujourd'hui
-  # ferait deriver la fin du plan d'un a six jours selon le jour de la
-  # semaine ou on le genere.
-  defp week_start(week, race, total_weeks) do
-    Date.add(race.date, -7 * (total_weeks - week.index + 1) + 1)
+  defp week_dates(week, race, total_weeks) do
+    start = Plan.week_start(race.date, total_weeks, week.index)
+    span(start, Date.add(start, 6))
   end
 
-  defp week_dates(week, race, total_weeks) do
-    start = week_start(week, race, total_weeks)
-    finish = Date.add(start, 6)
-    "#{start.day}/#{start.month} – #{finish.day}/#{finish.month}"
-  end
+  defp span(start, finish), do: "#{start.day}/#{start.month} – #{finish.day}/#{finish.month}"
 
   defp distances, do: @distances
 

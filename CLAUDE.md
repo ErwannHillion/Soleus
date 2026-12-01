@@ -74,7 +74,7 @@ mix soleus.garmin probe     # forme brute des reponses, a confronter a la traduc
 | `Soleus.Training` | séances, séries, tours, efforts records, athlète |
 | `Soleus.Health` | mesures quotidiennes hors séance |
 | `Soleus.Analytics` | métriques, charge, modèles, projections |
-| `Soleus.Coaching` | faisabilité d'un objectif, plan d'entraînement |
+| `Soleus.Coaching` | faisabilité d'un objectif, plan d'entraînement, plan suivi contre réalisé |
 | `Soleus.Signals` | ce qui sort de l'ordinaire aujourd'hui |
 | `Soleus.Report` | bilan d'une semaine ou d'un mois civil |
 | `Soleus.Ingest.*` | FIT, export RGPD, API personnelle Garmin |

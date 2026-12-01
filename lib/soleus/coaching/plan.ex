@@ -394,6 +394,20 @@ defmodule Soleus.Coaching.Plan do
   defp paces(%{vdot: vdot}) when is_number(vdot), do: Vdot.training_speeds(vdot)
   defp paces(_fit), do: %{}
 
+  @doc """
+  Premier jour de la semaine `index` d'un plan de `total` semaines.
+
+  La derniere semaine se termine le jour de la course, et on remonte de la
+  pour dater chaque semaine. Compter en avant depuis aujourd'hui ferait
+  deriver la fin du plan d'un a six jours selon le jour de la semaine ou on le
+  genere.
+
+      iex> Soleus.Coaching.Plan.week_start(~D[2026-12-20], 4, 4)
+      ~D[2026-12-14]
+  """
+  @spec week_start(Date.t(), pos_integer(), pos_integer()) :: Date.t()
+  def week_start(race_date, total, index), do: Date.add(race_date, -7 * (total - index + 1) + 1)
+
   @doc "Les libelles de phase, pour la legende."
   def phase_labels,
     do: [base: "Base", build: "Developpement", peak: "Specifique", taper: "Affutage"]

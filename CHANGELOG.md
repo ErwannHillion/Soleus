@@ -35,6 +35,9 @@ fichier, au format [Keep a Changelog](https://keepachangelog.com/fr/1.0.0/).
 - Page Segments : les kilomètres courus le plus souvent dans le même sens,
   détectés seuls sur les traces GPS, avec le meilleur temps, le dernier
   passage et l'historique des passages
+- Plan suivi : un plan peut être adopté depuis la page Plan, figé à ce jour,
+  puis confronté semaine par semaine aux séances courues — séances faites et
+  respectées, charge réalisée, footings courus trop vite
 - Page Carte : tous les parcours GPS superposés en tracés semi-transparents,
   les sorties habituelles ressortant par recouvrement, sans couche de chaleur
   ni dépendance supplémentaire
