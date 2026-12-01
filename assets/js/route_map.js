@@ -54,19 +54,34 @@ export const RouteMap = {
 
     const group = L.featureGroup();
 
-    for (const points of routes) {
-      if (!points || points.length < 2) continue;
+    // La page segments reutilise le hook : peu de traces, chacun a nommer,
+    // donc un trait epais et opaque et le numero du segment a son depart.
+    const style = this.el.dataset;
+    const weight = Number(style.weight || 2);
+    const opacity = Number(style.opacity || 0.25);
+    const labelled = style.labels === "true";
 
-      L.polyline(points, {
+    routes.forEach((points, index) => {
+      if (!points || points.length < 2) return;
+
+      const line = L.polyline(points, {
         color: "#c6f432",
-        weight: 2,
-        // Faible opacite : une sortie seule reste discrete, dix superposees
-        // saturent le trait.
-        opacity: 0.25,
+        weight,
+        // Faible opacite par defaut : une sortie seule reste discrete, dix
+        // superposees saturent le trait.
+        opacity,
         lineJoin: "round",
         lineCap: "round",
       }).addTo(group);
-    }
+
+      if (labelled) {
+        line.bindTooltip(String(index + 1), {
+          permanent: true,
+          direction: "center",
+          className: "segment-label",
+        });
+      }
+    });
 
     group.addTo(this.map);
   },

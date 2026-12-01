@@ -497,6 +497,22 @@ defmodule Soleus.Training do
     |> Enum.reject(&(length(&1) < 2))
   end
 
+  @doc """
+  Identifiant et date des seances d'un sport qui portent des series, de la
+  plus ancienne a la plus recente.
+  """
+  @spec gps_activities(String.t()) :: [{integer(), Date.t()}]
+  def gps_activities(sport) do
+    from(a in Activity,
+      join: s in Stream,
+      on: s.activity_id == a.id,
+      where: a.sport == ^sport and "lat" in s.available,
+      order_by: [asc: a.started_at],
+      select: {a.id, a.local_date}
+    )
+    |> Repo.all()
+  end
+
   defp route_line(activity_id) do
     case load_series(activity_id) do
       %{lat: lat, lon: lon} when is_list(lat) and is_list(lon) ->

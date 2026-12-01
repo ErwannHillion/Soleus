@@ -25,6 +25,7 @@ defmodule SoleusWeb.Dock do
     %{action: :body, path: "/corps", icon: "hero-heart", label: "Corps"},
     %{action: :gait, path: "/foulee", icon: "hero-arrows-up-down", label: "Foulee"},
     %{action: :map, path: "/carte", icon: "hero-globe-alt", label: "Carte"},
+    %{action: :segments, path: "/segments", icon: "hero-trophy", label: "Segments"},
     %{action: :compare, path: "/compare", icon: "hero-scale", label: "Comparer"},
     %{action: :plan, path: "/plan", icon: "hero-map", label: "Plan"},
     %{action: :report, path: "/bilan", icon: "hero-document-chart-bar", label: "Bilan"},

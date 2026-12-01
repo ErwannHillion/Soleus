@@ -407,3 +407,14 @@
 .leaflet-tooltip::before {
   display: none;
 }
+
+/* Numero d'un segment, pose sur son trace : une pastille volt, comme le
+   numero repris dans la carte du segment en dessous. */
+.leaflet-tooltip.segment-label {
+  border: none;
+  border-radius: 9999px;
+  background: var(--color-signal);
+  color: var(--color-ink);
+  font-weight: 700;
+  padding: 1px 6px;
+}

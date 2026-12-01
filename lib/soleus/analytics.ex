@@ -25,6 +25,7 @@ defmodule Soleus.Analytics do
     ModelFit,
     Pace,
     Regression,
+    Segments,
     SessionKind,
     Vdot
   }
@@ -602,6 +603,27 @@ defmodule Soleus.Analytics do
         share: if(total > 0, do: time / total * 100, else: 0.0)
       }
     end)
+  end
+
+  # -- segments ---------------------------------------------------------------
+
+  @doc """
+  Les segments personnels d'un sport, detectes sur tous les traces GPS.
+
+  Decode toutes les series de l'historique : a n'appeler qu'en arrivant sur
+  la page qui les affiche. Voir `Soleus.Analytics.Segments`.
+  """
+  @spec segments(String.t()) :: [map()]
+  def segments(sport \\ "run") do
+    sport
+    |> Training.gps_activities()
+    |> Enum.flat_map(fn {id, date} ->
+      case Training.load_series(id) do
+        nil -> []
+        series -> id |> Segments.track(date, series) |> List.wrap()
+      end
+    end)
+    |> Segments.detect()
   end
 
   # -- efficacite aerobie -----------------------------------------------------

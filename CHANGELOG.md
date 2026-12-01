@@ -32,6 +32,9 @@ fichier, au format [Keep a Changelog](https://keepachangelog.com/fr/1.0.0/).
 - Page Bilan : la semaine ou le mois civil, chaque total face à la période
   précédente, types de séance, records battus, évolution de la vitesse
   critique, efficacité aérobie et santé ; la période vit dans l'URL
+- Page Segments : les kilomètres courus le plus souvent dans le même sens,
+  détectés seuls sur les traces GPS, avec le meilleur temps, le dernier
+  passage et l'historique des passages
 - Page Carte : tous les parcours GPS superposés en tracés semi-transparents,
   les sorties habituelles ressortant par recouvrement, sans couche de chaleur
   ni dépendance supplémentaire

@@ -83,8 +83,8 @@ mix soleus.garmin probe     # forme brute des reponses, a confronter a la traduc
 `Analytics` dépend de `Training`, jamais l'inverse.
 
 Pages : accueil, forme, séances, séance, courbe, corps, foulée, carte,
-comparer, plan, bilan, prédictions. Navigation par **dock macOS en bas**, vues plein
-écran.
+segments, comparer, plan, bilan, prédictions. Navigation par **dock macOS en
+bas**, vues plein écran.
 
 ## Direction artistique
 
@@ -96,7 +96,8 @@ violet (`accent`) est la série secondaire. Grandes valeurs en condensé gras
 `tabular-nums`). Graphiques en SVG généré en Elixir (`SoleusWeb.Charts` pour
 l'analyse, `SoleusWeb.Viz` pour les pictogrammes : jauge, anneau, colonnes,
 sparkline) ; le seul JS est quatre hooks — survol, sélection de zone, carte
-Leaflet d'une séance, carte d'ensemble des parcours. Le mouvement est en CSS
+Leaflet d'une séance, carte d'ensemble des parcours (réutilisée par les
+segments). Le mouvement est en CSS
 seulement : animations d'entrée jouées une fois, coupées par
 `prefers-reduced-motion`.
 
