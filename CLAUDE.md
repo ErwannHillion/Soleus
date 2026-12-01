@@ -76,13 +76,14 @@ mix soleus.garmin probe     # forme brute des reponses, a confronter a la traduc
 | `Soleus.Analytics` | métriques, charge, modèles, projections |
 | `Soleus.Coaching` | faisabilité d'un objectif, plan d'entraînement |
 | `Soleus.Signals` | ce qui sort de l'ordinaire aujourd'hui |
+| `Soleus.Report` | bilan d'une semaine ou d'un mois civil |
 | `Soleus.Ingest.*` | FIT, export RGPD, API personnelle Garmin |
 | `Soleus.Sync` | déclenchement et suivi de la synchronisation |
 
 `Analytics` dépend de `Training`, jamais l'inverse.
 
 Pages : accueil, forme, séances, séance, courbe, corps, foulée, carte,
-comparer, plan, prédictions. Navigation par **dock macOS en bas**, vues plein
+comparer, plan, bilan, prédictions. Navigation par **dock macOS en bas**, vues plein
 écran.
 
 ## Direction artistique

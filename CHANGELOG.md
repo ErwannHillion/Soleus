@@ -29,6 +29,9 @@ fichier, au format [Keep a Changelog](https://keepachangelog.com/fr/1.0.0/).
 - Back-test du score de disponibilité sur la page corps : le score de chaque
   matin, recalculé, confronté à l'efficacité de la sortie qui a suivi —
   corrélation et écart moyen par palier
+- Page Bilan : la semaine ou le mois civil, chaque total face à la période
+  précédente, types de séance, records battus, évolution de la vitesse
+  critique, efficacité aérobie et santé ; la période vit dans l'URL
 - Page Carte : tous les parcours GPS superposés en tracés semi-transparents,
   les sorties habituelles ressortant par recouvrement, sans couche de chaleur
   ni dépendance supplémentaire

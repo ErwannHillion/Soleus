@@ -27,6 +27,7 @@ defmodule SoleusWeb.Dock do
     %{action: :map, path: "/carte", icon: "hero-globe-alt", label: "Carte"},
     %{action: :compare, path: "/compare", icon: "hero-scale", label: "Comparer"},
     %{action: :plan, path: "/plan", icon: "hero-map", label: "Plan"},
+    %{action: :report, path: "/bilan", icon: "hero-document-chart-bar", label: "Bilan"},
     %{action: :predictions, path: "/predictions", icon: "hero-flag", label: "Predictions"}
   ]
 
