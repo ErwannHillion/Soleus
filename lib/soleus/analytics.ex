@@ -25,6 +25,7 @@ defmodule Soleus.Analytics do
     ModelFit,
     Pace,
     Regression,
+    SessionKind,
     Vdot
   }
 
@@ -431,6 +432,7 @@ defmodule Soleus.Analytics do
   # Parcours chronologique : un effort n'est garde que s'il bat le meilleur
   # temps vu jusque-la sur sa distance. Les efforts sont deja ordonnes par date
   # puis par duree, donc le plus rapide d'une meme journee passe en premier.
+  # Chaque record garde le temps qu'il a battu, `nil` pour le tout premier.
   defp progressive_bests(efforts) do
     efforts
     |> Enum.reduce({%{}, []}, fn effort, {best, kept} ->
@@ -438,8 +440,9 @@ defmodule Soleus.Analytics do
         previous when is_integer(previous) and previous <= effort.duration_s ->
           {best, kept}
 
-        _new_best ->
-          {Map.put(best, effort.distance_m, effort.duration_s), [effort | kept]}
+        previous ->
+          {Map.put(best, effort.distance_m, effort.duration_s),
+           [Map.put(effort, :previous_s, previous) | kept]}
       end
     end)
     |> elem(1)
@@ -483,6 +486,245 @@ defmodule Soleus.Analytics do
         select: %{fitted_on: f.fitted_on, predictions: f.predictions}
     )
   end
+
+  @doc """
+  Les records battus sur une plage de dates, avec le temps qu'ils ont battu.
+
+  Meme definition que la calibration : un effort compte s'il etait le meilleur
+  sur sa distance **au moment ou il a ete couru**. `previous_s` vaut `nil`
+  pour une distance courue pour la premiere fois.
+  """
+  @spec records_between(String.t(), Date.t(), Date.t()) :: [map()]
+  def records_between(sport, from, to) do
+    sport
+    |> Training.distance_efforts()
+    |> progressive_bests()
+    |> Enum.filter(fn effort ->
+      Date.compare(effort.local_date, from) != :lt and Date.compare(effort.local_date, to) != :gt
+    end)
+    |> Enum.sort_by(& &1.distance_m)
+  end
+
+  @doc "Le dernier ajustement anterieur ou egal a une date."
+  @spec fit_on(String.t(), Date.t()) :: ModelFit.t() | nil
+  def fit_on(sport, date) do
+    Repo.one(
+      from f in ModelFit,
+        where: f.sport == ^sport and f.window_days == @fit_window_days,
+        where: f.fitted_on <= ^date and not is_nil(f.cs_ms),
+        order_by: [desc: f.fitted_on],
+        limit: 1
+    )
+  end
+
+  # -- types de seance --------------------------------------------------------
+
+  @doc """
+  Le type de chaque course d'une liste, indexe par identifiant.
+
+  Chaque seance est classee avec la vitesse critique ajustee **a sa date**
+  (voir `Soleus.Analytics.SessionKind`). Les autres sports sont absents de la
+  map : la classification repose sur la vitesse critique de course a pied, et
+  n'a pas de sens pour un velo.
+  """
+  @spec session_kinds([map()]) :: %{integer() => SessionKind.kind()}
+  def session_kinds(activities) do
+    runs = Enum.filter(activities, &(&1.sport == "run"))
+
+    case runs do
+      [] ->
+        %{}
+
+      runs ->
+        laps = Training.laps_by_activity(Enum.map(runs, & &1.id))
+        history = cs_history("run")
+
+        Map.new(runs, fn activity ->
+          kind =
+            SessionKind.classify(
+              activity,
+              Map.get(laps, activity.id, []),
+              cs_on(history, activity.local_date)
+            )
+
+          {activity.id, kind}
+        end)
+    end
+  end
+
+  defp cs_history(sport) do
+    Repo.all(
+      from f in ModelFit,
+        where: f.sport == ^sport and f.window_days == @fit_window_days and not is_nil(f.cs_ms),
+        order_by: [asc: f.fitted_on],
+        select: {f.fitted_on, f.cs_ms}
+    )
+  end
+
+  @doc """
+  La vitesse critique en vigueur a une date, dans un historique trie.
+
+  Une seance anterieure au premier ajustement prend celui-ci : mieux vaut une
+  forme legerement posterieure que pas de repere du tout.
+  """
+  @spec cs_on([{Date.t(), float()}], Date.t()) :: float() | nil
+  def cs_on([], _date), do: nil
+
+  def cs_on([{_first_date, first_cs} | _rest] = history, date) do
+    history
+    |> Enum.take_while(fn {fitted_on, _cs} -> Date.compare(fitted_on, date) != :gt end)
+    |> List.last()
+    |> case do
+      {_fitted_on, cs} -> cs
+      nil -> first_cs
+    end
+  end
+
+  @doc """
+  Repartition d'une liste de seances par type : nombre, distance, temps, et
+  part du temps en mouvement.
+  """
+  @spec kind_breakdown([map()], %{integer() => SessionKind.kind()}) :: [map()]
+  def kind_breakdown(activities, kinds) do
+    classified = Enum.filter(activities, &Map.has_key?(kinds, &1.id))
+    total = classified |> Enum.map(&(&1.moving_time_s || 0)) |> Enum.sum()
+
+    Enum.map(SessionKind.kinds(), fn kind ->
+      group = Enum.filter(classified, &(kinds[&1.id] == kind))
+      time = group |> Enum.map(&(&1.moving_time_s || 0)) |> Enum.sum()
+
+      %{
+        kind: kind,
+        label: SessionKind.label(kind),
+        count: length(group),
+        distance_m: group |> Enum.map(&(&1.distance_m || 0.0)) |> Enum.sum(),
+        moving_time_s: time,
+        share: if(total > 0, do: time / total * 100, else: 0.0)
+      }
+    end)
+  end
+
+  # -- efficacite aerobie -----------------------------------------------------
+
+  # Seules les sorties regulieres renseignent l'efficacite : sur un fractionne,
+  # la frequence moyenne melange series et recuperations, et le rapport ne
+  # mesure plus rien. Vingt minutes au moins, pour que l'inertie cardiaque du
+  # debut ne pese pas sur toute la moyenne.
+  @efficiency_kinds [:easy, :long, :recovery]
+  @efficiency_min_s 1200
+
+  @doc """
+  Efficacite aerobie sur une plage : la distance parcourue par battement de
+  coeur sur les sorties en endurance, et sa tendance.
+
+  C'est le premier indicateur a bouger quand l'endurance progresse — avant la
+  vitesse critique, qui ne se mesure que sur des efforts maximaux. A frequence
+  egale, on court plus vite ; a allure egale, le coeur bat moins.
+
+  L'allure retenue est celle corrigee de la pente quand Garmin la fournit, pour
+  qu'une sortie vallonnee ne passe pas pour une contre-performance.
+
+  Rend les points et un resume : la frequence de reference (mediane des
+  sorties), l'allure qu'elle donnait en debut et en fin de periode selon la
+  droite de tendance, et la mediane de la derive cardiaque.
+  """
+  @spec aerobic_efficiency(String.t(), Date.t(), Date.t()) :: map()
+  def aerobic_efficiency(sport, from, to) do
+    activities = Training.activities_between(sport, from, to)
+
+    activities
+    |> efficiency_points(session_kinds(activities))
+    |> efficiency_summary()
+  end
+
+  @doc false
+  @spec efficiency_points([map()], map()) :: [map()]
+  def efficiency_points(activities, kinds) do
+    activities
+    |> Enum.filter(&efficiency_candidate?(&1, kinds))
+    |> Enum.map(fn activity ->
+      speed = activity.grade_adjusted_speed_ms || activity.avg_speed_ms
+
+      %{
+        date: activity.local_date,
+        activity_id: activity.id,
+        ef: speed * 60 / activity.avg_hr,
+        avg_hr: activity.avg_hr,
+        speed_ms: speed,
+        decoupling: activity.decoupling
+      }
+    end)
+    |> Enum.sort_by(& &1.date, Date)
+  end
+
+  defp efficiency_candidate?(activity, kinds) do
+    kinds[activity.id] in @efficiency_kinds and
+      is_integer(activity.avg_hr) and activity.avg_hr > 0 and
+      is_number(activity.avg_speed_ms) and activity.avg_speed_ms > 0 and
+      (activity.moving_time_s || 0) >= @efficiency_min_s
+  end
+
+  @doc false
+  @spec efficiency_summary([map()]) :: map()
+  def efficiency_summary(points) do
+    base = %{
+      points: points,
+      ref_hr: points |> Enum.map(& &1.avg_hr) |> median_of() |> round_or_nil(),
+      decoupling: points |> Enum.map(& &1.decoupling) |> Enum.reject(&is_nil/1) |> median_of(),
+      start_speed_ms: nil,
+      end_speed_ms: nil,
+      change_pct: nil,
+      r2: nil
+    }
+
+    case efficiency_trend(points) do
+      {:ok, %{start_ef: start_ef, end_ef: end_ef, r2: r2}} ->
+        %{
+          base
+          | start_speed_ms: start_ef * base.ref_hr / 60,
+            end_speed_ms: end_ef * base.ref_hr / 60,
+            change_pct: (end_ef - start_ef) / start_ef * 100,
+            r2: r2
+        }
+
+      :error ->
+        base
+    end
+  end
+
+  # Six sorties sur trois semaines au moins : en dessous, la pente se lit sur
+  # deux ou trois seances et dit surtout la meteo du jour.
+  defp efficiency_trend(points) when length(points) < 6, do: :error
+
+  defp efficiency_trend(points) do
+    first = hd(points).date
+    span = Date.diff(List.last(points).date, first)
+
+    with true <- span >= 21,
+         {:ok, reg} <-
+           points |> Enum.map(&{Date.diff(&1.date, first) * 1.0, &1.ef}) |> Regression.ols(),
+         start_ef = reg.intercept,
+         true <- start_ef > 0 do
+      {:ok, %{start_ef: start_ef, end_ef: reg.intercept + reg.slope * span, r2: reg.r2}}
+    else
+      _no_trend -> :error
+    end
+  end
+
+  defp median_of([]), do: nil
+
+  defp median_of(values) do
+    sorted = Enum.sort(values)
+    count = length(sorted)
+    middle = div(count, 2)
+
+    if rem(count, 2) == 1,
+      do: Enum.at(sorted, middle) * 1.0,
+      else: (Enum.at(sorted, middle - 1) + Enum.at(sorted, middle)) / 2
+  end
+
+  defp round_or_nil(nil), do: nil
+  defp round_or_nil(value), do: round(value)
 
   # -- projection -------------------------------------------------------------
 
@@ -910,9 +1152,17 @@ defmodule Soleus.Analytics do
     pearson(pairs)
   end
 
-  defp pearson(pairs) when length(pairs) < 10, do: nil
+  @doc """
+  Coefficient de Pearson sur des couples `{x, y}`.
 
-  defp pearson(pairs) do
+  Rend `nil` en dessous de dix couples, ou quand une des deux series est
+  constante : un coefficient sur trois points se lit comme une certitude et
+  n'en est pas une.
+  """
+  @spec pearson([{number(), number()}]) :: float() | nil
+  def pearson(pairs) when length(pairs) < 10, do: nil
+
+  def pearson(pairs) do
     n = length(pairs)
     mx = pairs |> Enum.map(&elem(&1, 0)) |> Enum.sum() |> Kernel./(n)
     my = pairs |> Enum.map(&elem(&1, 1)) |> Enum.sum() |> Kernel./(n)

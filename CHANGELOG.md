@@ -20,6 +20,12 @@ fichier, au format [Keep a Changelog](https://keepachangelog.com/fr/1.0.0/).
 
 ### Added
 
+- Type de chaque séance déduit des mesures et non du nom — footing, sortie
+  longue, seuil/tempo, fractionné, récupération — jugé contre la vitesse
+  critique du moment ; répartition par type sur la page séances
+- Efficacité aérobie sur la page forme : distance parcourue par battement sur
+  les sorties en endurance, allure à fréquence de référence en début et en fin
+  de période, dérive cardiaque médiane
 - Page Carte : tous les parcours GPS superposés en tracés semi-transparents,
   les sorties habituelles ressortant par recouvrement, sans couche de chaleur
   ni dépendance supplémentaire

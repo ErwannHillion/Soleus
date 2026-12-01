@@ -89,10 +89,48 @@ defmodule SoleusWeb.DashboardLiveTest do
       assert html =~ "1 sorties tracees"
     end
 
+    test "la liste des seances donne le type de chaque course", %{conn: conn} do
+      insert_run(Date.add(Date.utc_today(), -3), minutes: 130, avg_hr: 150)
+
+      {:ok, _live, html} = live(conn, ~p"/seances")
+
+      assert html =~ "Types de seance"
+      assert html =~ "Sortie longue"
+    end
+
+    test "la page forme suit l'efficacite aerobie", %{conn: conn} do
+      for days_ago <- [40, 30, 20, 10] do
+        insert_run(Date.add(Date.utc_today(), -days_ago), minutes: 50, avg_hr: 150)
+      end
+
+      {:ok, _live, html} = live(conn, ~p"/forme")
+
+      assert html =~ "Efficacite aerobie"
+      assert html =~ "4 sorties en endurance"
+      assert html =~ "allure a 150 bpm"
+    end
+
     test "toutes les vues du tableau de bord se rendent", %{conn: conn} do
       for path <- ~w(/ /forme /seances /courbe /corps /foulee /carte /compare /predictions) do
         assert {:ok, _live, _html} = live(conn, path)
       end
     end
+  end
+
+  defp insert_run(date, opts) do
+    {:ok, started_at} = DateTime.new(date, ~T[08:00:00])
+    minutes = Keyword.fetch!(opts, :minutes)
+
+    %Activity{}
+    |> Activity.ingest_changeset(%{
+      source: "fit_import",
+      sport: "run",
+      started_at: started_at,
+      distance_m: minutes * 60 * 2.8,
+      moving_time_s: minutes * 60,
+      avg_speed_ms: 2.8,
+      avg_hr: Keyword.get(opts, :avg_hr)
+    })
+    |> Repo.insert!()
   end
 end

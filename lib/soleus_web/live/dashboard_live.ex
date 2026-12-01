@@ -12,6 +12,7 @@ defmodule SoleusWeb.DashboardLive do
   import SoleusWeb.Charts
   import SoleusWeb.BodyFigure
   import SoleusWeb.Dock
+  import SoleusWeb.Kinds, only: [kind_chip: 1, kind_breakdown: 1]
   import SoleusWeb.Viz
 
   alias Phoenix.LiveView.JS
@@ -285,10 +286,15 @@ defmodule SoleusWeb.DashboardLive do
     |> assign(:derived_zones, Zones.derive(sport))
     |> assign(:pace_bands, Zones.pace_distribution(since, until, sport))
     |> assign(:cardiac_lag, Zones.cardiac_lag(sport))
-    |> assign(
-      :sessions,
-      Training.list_activities(sport: socket.assigns.sport_filter, since: since, limit: 200)
-    )
+    |> assign(:efficiency, Analytics.aerobic_efficiency(sport, since, until))
+    |> then(fn socket ->
+      sessions =
+        Training.list_activities(sport: socket.assigns.sport_filter, since: since, limit: 200)
+
+      socket
+      |> assign(:sessions, sessions)
+      |> assign(:kinds, Analytics.session_kinds(sessions))
+    end)
   end
 
   @impl true
@@ -839,6 +845,8 @@ defmodule SoleusWeb.DashboardLive do
         </section>
       </div>
 
+      <.efficiency_panel efficiency={@efficiency} />
+
       <.overlay_panel
         mine={@my_load}
         theirs={@garmin_load}
@@ -856,8 +864,18 @@ defmodule SoleusWeb.DashboardLive do
     <div class="board min-h-full">
       <.sport_picker current={@sport_filter} sports={@sports} />
       <.sessions_summary activities={@sessions} />
-      <.weekly_volume activities={@sessions} />
-      <.session_list activities={@sessions} />
+      <div class="grid grid-cols-1 gap-3 xl:grid-cols-12">
+        <div class="xl:col-span-8">
+          <.weekly_volume activities={@sessions} />
+        </div>
+        <section class="card xl:col-span-4">
+          <.panel_head title="Types de seance" note="deduits des mesures" />
+          <div class="px-5 pb-5">
+            <.kind_breakdown breakdown={Analytics.kind_breakdown(@sessions, @kinds)} />
+          </div>
+        </section>
+      </div>
+      <.session_list activities={@sessions} kinds={@kinds} />
     </div>
     """
   end
@@ -952,6 +970,7 @@ defmodule SoleusWeb.DashboardLive do
   end
 
   attr :activities, :list, required: true
+  attr :kinds, :map, default: %{}
 
   # Une ligne par seance, lisible sans en-tete de colonnes : chaque chiffre
   # porte son unite, et la charge se compare aux autres par la longueur de
@@ -980,8 +999,11 @@ defmodule SoleusWeb.DashboardLive do
             <div class="truncate text-[13px] font-semibold text-text">
               {activity.name || "Seance"}
             </div>
-            <div class="num mt-0.5 text-[11px] text-faint">
-              {Pace.format_duration(activity.moving_time_s)} · {sport_label(activity.sport)}
+            <div class="num mt-0.5 flex items-center gap-2 text-[11px] text-faint">
+              <span>
+                {Pace.format_duration(activity.moving_time_s)} · {sport_label(activity.sport)}
+              </span>
+              <.kind_chip kind={@kinds[activity.id]} />
             </div>
           </div>
           <div class="text-right md:text-left">
@@ -1475,6 +1497,113 @@ defmodule SoleusWeb.DashboardLive do
     </div>
     """
   end
+
+  attr :efficiency, :map, required: true
+
+  # L'efficacite aerobie se lit en allure a frequence fixe : « a 150 bpm, je
+  # cours a 5:40 » parle mieux qu'un nombre de metres par battement. Le graphe
+  # garde, lui, le rapport brut, seance par seance.
+  defp efficiency_panel(assigns) do
+    eff = assigns.efficiency
+
+    assigns =
+      assign(assigns,
+        points: Enum.map(eff.points, &{&1.date, Float.round(&1.ef, 3)}),
+        gain_s: pace_gain(eff.start_speed_ms, eff.end_speed_ms)
+      )
+
+    ~H"""
+    <section class="card">
+      <.panel_head
+        title="Efficacite aerobie"
+        note={"#{length(@efficiency.points)} sorties en endurance"}
+      />
+
+      <p :if={length(@efficiency.points) < 2} class="px-5 pb-5 text-[11px] leading-relaxed text-faint">
+        Pas assez de sorties en endurance avec frequence cardiaque sur la periode
+        pour suivre l'efficacite.
+      </p>
+
+      <div
+        :if={length(@efficiency.points) >= 2}
+        class="grid grid-cols-1 gap-4 px-5 pb-5 xl:grid-cols-12"
+      >
+        <div class="grid grid-cols-2 content-start gap-2 xl:col-span-4">
+          <.stat
+            label={"allure a #{@efficiency.ref_hr} bpm"}
+            value={pace_or_dash(@efficiency.end_speed_ms)}
+            note={
+              @efficiency.start_speed_ms &&
+                "contre #{pace_or_dash(@efficiency.start_speed_ms)} en debut de periode"
+            }
+            tone="signal"
+            signal
+          />
+          <.stat
+            label="gain"
+            value={gain_text(@gain_s)}
+            note="secondes au kilometre, a frequence egale"
+            tone={gain_tone(@gain_s)}
+          />
+          <.stat
+            label="derive cardiaque"
+            value={decoupling_label(@efficiency.decoupling)}
+            note="mediane des sorties ; sous 5 %, l'endurance tient"
+          />
+          <.stat
+            label="tendance"
+            value={trend_text(@efficiency.change_pct)}
+            note={trend_note(@efficiency.r2)}
+          />
+        </div>
+
+        <div class="xl:col-span-8">
+          <.daily_chart
+            id="chart-efficiency"
+            points={@points}
+            series_label="metres par battement"
+            unit=" m"
+            color="var(--color-signal)"
+            class="w-full"
+          />
+          <p class="mt-2 text-[10px] leading-relaxed text-faint">
+            Distance parcourue par battement de coeur sur les footings et sorties
+            longues — allure corrigee de la pente quand elle existe. Plus haut,
+            c'est mieux : on va plus loin pour le meme travail cardiaque.
+          </p>
+        </div>
+      </div>
+    </section>
+    """
+  end
+
+  defp pace_or_dash(nil), do: "—"
+  defp pace_or_dash(speed), do: "#{Pace.format(speed)}/km"
+
+  # Positif quand l'allure a frequence egale s'est acceleree.
+  defp pace_gain(start, finish) when is_number(start) and is_number(finish),
+    do: Pace.per_km(start) - Pace.per_km(finish)
+
+  defp pace_gain(_start, _finish), do: nil
+
+  defp gain_text(nil), do: "—"
+  defp gain_text(seconds), do: signed(seconds, 0) <> " s"
+
+  defp gain_tone(seconds) when is_number(seconds) and seconds >= 3, do: "form"
+  defp gain_tone(seconds) when is_number(seconds) and seconds <= -3, do: "alert"
+  defp gain_tone(_seconds), do: "text"
+
+  defp trend_text(nil), do: "—"
+  defp trend_text(pct), do: signed(pct, 1) <> " %"
+
+  # Un R² faible ne rend pas la pente fausse, il dit qu'elle se lit dans un
+  # nuage disperse : la frequence d'une montre au poignet bouge d'une sortie a
+  # l'autre bien plus que la forme.
+  defp trend_note(nil), do: "il faut six sorties sur trois semaines"
+  defp trend_note(r2) when r2 >= 0.3, do: "tendance nette (R² #{Float.round(r2, 2)})"
+
+  defp trend_note(r2),
+    do: "nuage disperse (R² #{Float.round(r2, 2)}), a lire comme une indication"
 
   attr :bands, :list, required: true
 

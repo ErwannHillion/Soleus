@@ -177,6 +177,20 @@ defmodule Soleus.Training do
     Repo.all(from l in Lap, where: l.activity_id == ^activity_id, order_by: [asc: l.index])
   end
 
+  @doc """
+  Les tours de plusieurs seances en une requete, ranges par seance.
+
+  Une seance sans tour est absente de la map : l'appelant lit `[]` par defaut.
+  """
+  @spec laps_by_activity([integer()]) :: %{integer() => [Lap.t()]}
+  def laps_by_activity([]), do: %{}
+
+  def laps_by_activity(ids) when is_list(ids) do
+    from(l in Lap, where: l.activity_id in ^ids, order_by: [asc: l.activity_id, asc: l.index])
+    |> Repo.all()
+    |> Enum.group_by(& &1.activity_id)
+  end
+
   defp timestamp, do: DateTime.utc_now() |> DateTime.truncate(:second)
 
   # -- lecture ----------------------------------------------------------------
@@ -326,6 +340,17 @@ defmodule Soleus.Training do
     |> limit(^Keyword.get(opts, :limit, 50))
     |> maybe_sport(Keyword.get(opts, :sport))
     |> maybe_since(Keyword.get(opts, :since))
+    |> Repo.all()
+  end
+
+  @doc "Les seances d'une plage de dates, bornes comprises, de la plus ancienne a la plus recente."
+  @spec activities_between(String.t() | nil, Date.t(), Date.t()) :: [Activity.t()]
+  def activities_between(sport, from, to) do
+    from(a in Activity,
+      where: a.local_date >= ^from and a.local_date <= ^to,
+      order_by: [asc: a.started_at]
+    )
+    |> maybe_sport(sport)
     |> Repo.all()
   end
 
