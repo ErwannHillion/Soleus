@@ -274,6 +274,176 @@ defmodule Soleus.Signals do
 
   defp clamp01(x), do: x |> max(0.0) |> min(1.0)
 
+  # -- le score tient-il ? -----------------------------------------------------
+
+  # Fenetre de reference de l'efficacite : six semaines. Assez pour que la
+  # mediane tienne sur une poignee de sorties, assez court pour suivre la
+  # progression — sinon toutes les seances recentes sortiraient « bonnes ».
+  @baseline_days 42
+  @baseline_min_points 3
+
+  # Une mesure de sante manquante le jour J reprend celle des trois jours
+  # precedents, pas au-dela : une variabilite cardiaque d'il y a une semaine ne
+  # dit rien de la nuit derniere.
+  @carry_days 3
+
+  @doc """
+  Le score de disponibilite annonce-t-il vraiment les bonnes seances ?
+
+  Le score du jour pondere quatre mesures par des poids choisis, et non
+  mesures. Ce back-test le confronte a la seule chose qui compte : la seance
+  qui a suivi. Pour chaque sortie en endurance, on recalcule le score tel
+  qu'il se presentait ce matin-la — mesures de la nuit, forme de la veille — et
+  on le rapproche de l'efficacite aerobie de la sortie, rapportee a la mediane
+  des six semaines precedentes. Une sortie a +4 % allait plus loin par
+  battement que d'habitude.
+
+  Si le score dit vrai, les deux montent ensemble. Le verdict repose sur la
+  correlation de Pearson et sur l'ecart moyen par palier de disponibilite.
+
+  `readiness_pairs/3` et `readiness_verdict/1` sont les formes pures.
+  """
+  @spec readiness_check(String.t()) :: map()
+  def readiness_check(sport \\ "run") do
+    case Training.first_activity_date() do
+      nil ->
+        readiness_verdict([])
+
+      first ->
+        today = Date.utc_today()
+        points = Analytics.aerobic_efficiency(sport, first, today).points
+        wellness = Health.range(Date.add(first, -@carry_days), today)
+        loads = Analytics.load_series(Date.diff(today, first) + 1)
+
+        points |> readiness_pairs(wellness, loads) |> readiness_verdict()
+    end
+  end
+
+  @doc false
+  @spec readiness_pairs([map()], [map()], [map()]) :: [map()]
+  def readiness_pairs(points, wellness, loads) do
+    bodies = bodies_by_date(wellness)
+    tsb = Map.new(loads, &{&1.date, &1.tsb})
+
+    points
+    |> with_residuals()
+    |> Enum.flat_map(fn point ->
+      body = Map.get(bodies, point.date, %{})
+      form = %{tsb: Map.get(tsb, Date.add(point.date, -1))}
+
+      case readiness(body, form) do
+        %{score: score, level: level} when is_integer(score) ->
+          [Map.merge(point, %{score: score, level: level})]
+
+        _no_score ->
+          []
+      end
+    end)
+  end
+
+  # Chaque jour recoit, champ par champ, sa valeur la plus recente des trois
+  # derniers jours. Les journees sont parcourues dans l'ordre chronologique.
+  defp bodies_by_date(wellness) do
+    wellness
+    |> Enum.sort_by(& &1.date, Date)
+    |> Enum.map_reduce(%{}, fn day, seen ->
+      seen = Enum.reduce(DailyWellness.fields(), seen, &remember(day, &1, &2))
+
+      body =
+        for {field, {date, value}} <- seen,
+            Date.diff(day.date, date) <= @carry_days,
+            into: %{},
+            do: {field, value}
+
+      {{day.date, body}, seen}
+    end)
+    |> elem(0)
+    |> Map.new()
+  end
+
+  defp remember(day, field, seen) do
+    case Map.get(day, field) do
+      nil -> seen
+      value -> Map.put(seen, field, {day.date, value})
+    end
+  end
+
+  # L'ecart de chaque sortie a la mediane de celles des six semaines
+  # precedentes. Les premieres sorties, sans reference, sont ecartees.
+  defp with_residuals(points) do
+    points
+    |> Enum.sort_by(& &1.date, Date)
+    |> Enum.flat_map(fn point ->
+      reference =
+        points
+        |> Enum.filter(fn other ->
+          gap = Date.diff(point.date, other.date)
+          gap > 0 and gap <= @baseline_days
+        end)
+        |> Enum.map(& &1.ef)
+
+      if length(reference) >= @baseline_min_points do
+        [Map.put(point, :residual, point.ef / median(reference) - 1)]
+      else
+        []
+      end
+    end)
+  end
+
+  defp median(values) do
+    sorted = Enum.sort(values)
+    count = length(sorted)
+    middle = div(count, 2)
+
+    if rem(count, 2) == 1,
+      do: Enum.at(sorted, middle),
+      else: (Enum.at(sorted, middle - 1) + Enum.at(sorted, middle)) / 2
+  end
+
+  # Seuils de lecture d'une correlation, ceux de Cohen pour les sciences du
+  # comportement : 0,1 faible, 0,3 moyen. En dessous de 0,1 il n'y a rien a
+  # lire ; un coefficient franchement negatif voudrait dire que le score se
+  # trompe de sens.
+  @doc false
+  @spec readiness_verdict([map()]) :: map()
+  def readiness_verdict(pairs) do
+    correlation = pairs |> Enum.map(&{&1.score * 1.0, &1.residual}) |> Analytics.pearson()
+
+    verdict =
+      cond do
+        is_nil(correlation) -> :insufficient
+        correlation >= 0.3 -> :confirmed
+        correlation >= 0.1 -> :weak
+        correlation <= -0.1 -> :contradicted
+        true -> :none
+      end
+
+    %{
+      samples: length(pairs),
+      correlation: correlation,
+      verdict: verdict,
+      bands:
+        Enum.map([:ready, :moderate, :compromised], fn level ->
+          residuals = for pair <- pairs, pair.level == level, do: pair.residual
+
+          %{
+            level: level,
+            count: length(residuals),
+            mean_residual:
+              if(residuals == [], do: nil, else: Enum.sum(residuals) / length(residuals))
+          }
+        end)
+    }
+  end
+
+  @doc "Lecture d'un verdict de `readiness_check/1`."
+  @spec explain_check(atom()) :: String.t()
+  def explain_check(:confirmed), do: "Le score annonce bien tes bonnes sorties"
+  def explain_check(:weak), do: "Le score annonce tes sorties, mais faiblement"
+  def explain_check(:none), do: "Aucun lien mesurable entre le score et tes sorties"
+  def explain_check(:contradicted), do: "Sur ton historique, le score va plutot a contre-sens"
+  def explain_check(_insufficient), do: "Pas encore assez de sorties a confronter"
+
   # -- repartition de l'intensite ---------------------------------------------
 
   # Le modele polarise situe autour de 80 % le temps passe sous le premier

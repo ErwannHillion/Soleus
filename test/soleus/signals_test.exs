@@ -84,4 +84,67 @@ defmodule Soleus.SignalsTest do
       assert Enum.any?(readiness.components, &(&1.key == :sleep))
     end
   end
+
+  describe "readiness_pairs/3 et readiness_verdict/1" do
+    # Seize sorties tous les trois jours. Une sur deux suit une bonne nuit et
+    # va 5 % plus loin par battement : un score qui dit vrai doit le voir.
+    setup do
+      dates = for i <- 0..15, do: Date.add(~D[2026-03-02], i * 3)
+
+      points =
+        dates
+        |> Enum.with_index()
+        |> Enum.map(fn {date, i} ->
+          %{date: date, activity_id: i, ef: if(rem(i, 2) == 0, do: 1.05, else: 1.0)}
+        end)
+
+      wellness =
+        dates
+        |> Enum.with_index()
+        |> Enum.map(fn {date, i} ->
+          good? = rem(i, 2) == 0
+
+          body(%{
+            date: date,
+            hrv_overnight: if(good?, do: 100.0, else: 58.0),
+            resting_hr: if(good?, do: 46, else: 62),
+            sleep_score: if(good?, do: 90, else: 45)
+          })
+        end)
+
+      loads = Enum.map(dates, &%{date: Date.add(&1, -1), tsb: 0.0})
+
+      %{points: points, wellness: wellness, loads: loads}
+    end
+
+    test "rapproche le score du matin de l'ecart d'efficacite", ctx do
+      pairs = Signals.readiness_pairs(ctx.points, ctx.wellness, ctx.loads)
+
+      # Les trois premieres sorties n'ont pas de reference sur six semaines.
+      assert length(pairs) == 13
+      assert Enum.all?(pairs, &is_integer(&1.score))
+
+      check = Signals.readiness_verdict(pairs)
+
+      assert check.verdict == :confirmed
+      assert check.correlation > 0.9
+
+      ready = Enum.find(check.bands, &(&1.level == :ready))
+      assert ready.count > 0
+      assert ready.mean_residual > 0
+    end
+
+    test "une mesure manquante reprend celle de la veille, pas au-dela de trois jours", ctx do
+      [first | _] = ctx.wellness
+      gap = Date.add(first.date, 5)
+      point = %{date: gap, activity_id: 99, ef: 1.0}
+      history = for d <- 1..3, do: %{date: Date.add(gap, -6 * d), activity_id: d, ef: 1.0}
+
+      assert Signals.readiness_pairs(history ++ [point], [first], []) == []
+    end
+
+    test "rend un verdict d'attente sous dix sorties" do
+      assert %{verdict: :insufficient, samples: 0} = Signals.readiness_verdict([])
+    end
+  end
 end

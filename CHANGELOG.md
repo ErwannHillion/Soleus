@@ -26,6 +26,9 @@ fichier, au format [Keep a Changelog](https://keepachangelog.com/fr/1.0.0/).
 - Efficacité aérobie sur la page forme : distance parcourue par battement sur
   les sorties en endurance, allure à fréquence de référence en début et en fin
   de période, dérive cardiaque médiane
+- Back-test du score de disponibilité sur la page corps : le score de chaque
+  matin, recalculé, confronté à l'efficacité de la sortie qui a suivi —
+  corrélation et écart moyen par palier
 - Page Carte : tous les parcours GPS superposés en tracés semi-transparents,
   les sorties habituelles ressortant par recouvrement, sans couche de chaleur
   ni dépendance supplémentaire

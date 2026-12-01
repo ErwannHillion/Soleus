@@ -42,7 +42,7 @@ defmodule SoleusWeb.DashboardLive do
      |> assign(period: 182, sport_filter: "run", selection: nil)
      |> assign(compare: default_compare())
      |> assign(sync: initial_sync_state())
-     |> assign(routes: [])
+     |> assign(routes: [], readiness_check: nil)
      |> load_data()}
   end
 
@@ -135,13 +135,18 @@ defmodule SoleusWeb.DashboardLive do
 
   def handle_info(_message, socket), do: {:noreply, socket}
 
-  # La carte des parcours decode toutes les series GPS : un travail qu'on ne
-  # fait qu'en arrivant sur sa page, pas a chaque chargement des autres vues.
+  # Deux vues demandent un calcul lourd qu'on ne fait qu'en arrivant sur leur
+  # page, pas a chaque chargement des autres : la carte decode toutes les
+  # series GPS, le back-test de la disponibilite rejoue tout l'historique.
   @impl true
   def handle_params(_params, _uri, socket), do: {:noreply, refresh_routes(socket)}
 
   defp refresh_routes(%{assigns: %{live_action: :map}} = socket) do
     assign(socket, :routes, Training.route_lines(socket.assigns.sport_filter || "run"))
+  end
+
+  defp refresh_routes(%{assigns: %{live_action: :body}} = socket) do
+    assign(socket, :readiness_check, Signals.readiness_check())
   end
 
   defp refresh_routes(socket), do: socket
@@ -1124,9 +1129,76 @@ defmodule SoleusWeb.DashboardLive do
       </div>
 
       <.sleep_panel nights={@wellness} />
+
+      <.readiness_check_panel :if={@readiness_check} check={@readiness_check} />
     </div>
     """
   end
+
+  attr :check, :map, required: true
+
+  # Le back-test du score de disponibilite. Il se lit comme la calibration du
+  # moteur : un instrument qui ne se confronte pas a la realite n'a que l'air
+  # serieux.
+  defp readiness_check_panel(assigns) do
+    ~H"""
+    <section class="card">
+      <.panel_head
+        title="Le score de disponibilite tient-il ?"
+        note={"#{@check.samples} sorties confrontees"}
+      />
+      <div class="grid grid-cols-1 gap-4 px-5 pb-5 xl:grid-cols-12">
+        <div class="xl:col-span-5">
+          <div class={["text-sm font-semibold", check_class(@check.verdict)]}>
+            {Signals.explain_check(@check.verdict)}
+          </div>
+          <div :if={@check.correlation} class="num mt-1 text-xs text-faint">
+            correlation {signed(@check.correlation, 2)} entre le score du matin et l'efficacite de la sortie
+          </div>
+          <p class="mt-3 text-[11px] leading-relaxed text-faint">
+            Pour chaque footing ou sortie longue, le score est recalcule tel qu'il
+            se presentait ce matin-la, puis rapproche de l'efficacite aerobie de la
+            sortie — sa distance par battement, comparee a la mediane des six
+            semaines precedentes. La frequence cardiaque au poignet est bruitee :
+            un lien faible peut venir de la mesure autant que du score.
+          </p>
+        </div>
+
+        <dl class="grid grid-cols-1 content-start gap-2 xl:col-span-7">
+          <div
+            :for={band <- @check.bands}
+            class="tile flex items-baseline justify-between gap-4 px-4 py-3"
+          >
+            <dt class="flex items-center gap-2 text-xs font-medium text-dim">
+              <span
+                class="h-2 w-2 rounded-full"
+                style={"background-color: #{readiness_color(band.level)}"}
+              ></span>
+              {readiness_band_label(band.level)}
+              <span class="num text-faint">· {band.count} sorties</span>
+            </dt>
+            <dd class="num text-sm font-semibold text-text">
+              {residual_text(band.mean_residual)}
+              <span class="text-[11px] font-normal text-faint">d'efficacite</span>
+            </dd>
+          </div>
+        </dl>
+      </div>
+    </section>
+    """
+  end
+
+  defp check_class(:confirmed), do: "text-form"
+  defp check_class(:weak), do: "text-fatigue"
+  defp check_class(:contradicted), do: "text-alert"
+  defp check_class(_other), do: "text-dim"
+
+  defp readiness_band_label(:ready), do: "jours « prets »"
+  defp readiness_band_label(:moderate), do: "jours moyens"
+  defp readiness_band_label(:compromised), do: "jours reduits"
+
+  defp residual_text(nil), do: "—"
+  defp residual_text(residual), do: signed(residual * 100, 1) <> " %"
 
   attr :nights, :list, required: true
 
