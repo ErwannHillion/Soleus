@@ -89,8 +89,8 @@ defmodule SoleusWeb.DashboardLiveTest do
       assert html =~ "1 sorties tracees"
     end
 
-    test "les vues touchees ici se rendent", %{conn: conn} do
-      for path <- ~w(/ /predictions /foulee /carte) do
+    test "toutes les vues du tableau de bord se rendent", %{conn: conn} do
+      for path <- ~w(/ /forme /seances /courbe /corps /foulee /carte /compare /predictions) do
         assert {:ok, _live, _html} = live(conn, path)
       end
     end

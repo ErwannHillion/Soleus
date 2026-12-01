@@ -1227,6 +1227,7 @@ defmodule SoleusWeb.DashboardLive do
     ~H"""
     <div class="board min-h-full">
       <form
+        id="compare-form"
         phx-change="set_compare"
         class="card flex flex-wrap items-end gap-6 px-5 py-4"
       >
@@ -1439,7 +1440,9 @@ defmodule SoleusWeb.DashboardLive do
       <div class="label mb-2">par allure</div>
       <.band_bar bands={@bands} />
 
-      <p class="mt-3 text-[11px] leading-relaxed text-faint">
+      <%!-- Sans modele ajuste ni serie d'allure, les deux parts valent `nil` :
+            la phrase disparait plutot que d'afficher un pourcentage invente. --%>
+      <p :if={@easy && @grey} class="mt-3 text-[11px] leading-relaxed text-faint">
         <span class="num" style={"color: #{polar_color(@easy)}"}>{round(@easy)} %</span>
         du temps plus lent que l'allure marathon, et
         <span class="num text-dim">{round(@grey)} %</span>

@@ -126,6 +126,8 @@ fichier, au format [Keep a Changelog](https://keepachangelog.com/fr/1.0.0/).
 
 ### Fixed
 
+- La page Forme plantait sur une base vide : la part de temps facile par
+  allure vaut `nil` sans modele ajuste, et `round/1` la refusait
 - Faisabilite d'un objectif et projections calees sur la tendance des douze
   dernieres semaines, amortie, au lieu d'une droite sur un an : un volume
   irregulier aplatissait la tendance annuelle et renvoyait au rythme generique
