@@ -383,7 +383,7 @@ defmodule SoleusWeb.PlanLive do
             )}
           </span>
           <span :if={@race_form} class="chip" title={cut_advice(@race_form)}>
-            jour J : {elem(@race_form.verdict, 1)}
+            {elem(@race_form.verdict, 1)}
           </span>
           <button
             type="button"

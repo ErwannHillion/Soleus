@@ -118,7 +118,7 @@ defmodule SoleusWeb.PlanLiveTest do
 
       {:ok, live, html} = live(conn, ~p"/plan")
       # Le plan en preparation annonce deja son verdict.
-      assert html =~ "jour J :"
+      assert html =~ "le jour J" or html =~ "Pas assez frais" or html =~ "Trop frais"
 
       html = live |> element("button", "Suivre ce plan") |> render_click()
 
