@@ -334,7 +334,7 @@ defmodule SoleusWeb.ReportLive do
 
   defp records_note([]), do: nil
   defp records_note([_one]), do: "1 record"
-  defp records_note(records), do: "#{length(records)} records"
+  defp records_note(records), do: count(length(records), "record")
 
   defp record_gain(%{previous_s: nil}), do: "premiere fois"
 

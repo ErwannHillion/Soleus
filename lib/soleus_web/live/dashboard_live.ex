@@ -108,7 +108,7 @@ defmodule SoleusWeb.DashboardLive do
   # records et la liste — enumerer ce qui bouge serait une liste a tenir a
   # jour a chaque nouvelle metrique.
   def handle_info({:sync, :done, %{imported: imported}}, socket) do
-    label = if imported > 0, do: "#{imported} nouvelle(s)", else: "deja a jour"
+    label = if imported > 0, do: count(imported, "nouvelle"), else: "deja a jour"
 
     {:noreply,
      socket
@@ -125,7 +125,7 @@ defmodule SoleusWeb.DashboardLive do
   def handle_info({:sync, :wellness_done, %{days: days}}, socket) do
     {:noreply,
      socket
-     |> assign(sync: %{state: :done, label: "#{days} jours de sante"})
+     |> assign(sync: %{state: :done, label: count(days, "jour") <> " de sante"})
      |> load_data()}
   end
 
@@ -636,7 +636,7 @@ defmodule SoleusWeb.DashboardLive do
       <div class="flex items-baseline justify-between">
         <h2 class="text-sm font-semibold text-text">Cette semaine</h2>
         <span class="num text-[11px] font-medium text-faint">
-          {@weeks.current.activity_count} seance(s)
+          {count(@weeks.current.activity_count, "seance")}
         </span>
       </div>
 
@@ -1145,7 +1145,7 @@ defmodule SoleusWeb.DashboardLive do
     <section class="card">
       <.panel_head
         title="Le score de disponibilite tient-il ?"
-        note={"#{@check.samples} sorties confrontees"}
+        note={count(@check.samples, "sortie confrontee", "sorties confrontees")}
       />
       <div class="grid grid-cols-1 gap-4 px-5 pb-5 xl:grid-cols-12">
         <div class="xl:col-span-5">
@@ -1175,7 +1175,7 @@ defmodule SoleusWeb.DashboardLive do
                 style={"background-color: #{readiness_color(band.level)}"}
               ></span>
               {readiness_band_label(band.level)}
-              <span class="num text-faint">· {band.count} sorties</span>
+              <span class="num text-faint">· {count(band.count, "sortie")}</span>
             </dt>
             <dd class="num text-sm font-semibold text-text">
               {residual_text(band.mean_residual)}
@@ -1588,7 +1588,7 @@ defmodule SoleusWeb.DashboardLive do
     <section class="card">
       <.panel_head
         title="Efficacite aerobie"
-        note={"#{length(@efficiency.points)} sorties en endurance"}
+        note={count(length(@efficiency.points), "sortie en endurance")}
       />
 
       <p :if={length(@efficiency.points) < 2} class="px-5 pb-5 text-[11px] leading-relaxed text-faint">
@@ -2152,7 +2152,7 @@ defmodule SoleusWeb.DashboardLive do
 
   defp calibration_note(points) do
     median = points |> Enum.map(&abs(&1.error)) |> median()
-    "#{length(points)} records · ecart median #{Float.round(median * 100, 1)} %"
+    count(length(points), "record") <> " · ecart median #{Float.round(median * 100, 1)} %"
   end
 
   defp median([]), do: 0.0
@@ -2221,7 +2221,7 @@ defmodule SoleusWeb.DashboardLive do
   end
 
   defp route_note([]), do: nil
-  defp route_note(routes), do: "#{length(routes)} sorties tracees"
+  defp route_note(routes), do: count(length(routes), "sortie tracee", "sorties tracees")
 
   # -- dynamiques de course ---------------------------------------------------
 
@@ -2797,7 +2797,7 @@ defmodule SoleusWeb.DashboardLive do
   # graphe deborderait a droite de ce qui a ete selectionne.
   @months_short ~w(janv. fevr. mars avr. mai juin juil. aout sept. oct. nov. dec.)
 
-  defp range_note(since, until, nil), do: "#{Date.diff(until, since)} jours"
+  defp range_note(since, until, nil), do: count(Date.diff(until, since), "jour")
 
   defp range_note(since, until, _selection) do
     "#{short_date(since)} → #{short_date(until)}"

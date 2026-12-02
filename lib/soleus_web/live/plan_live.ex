@@ -198,7 +198,7 @@ defmodule SoleusWeb.PlanLive do
             <span class="text-[11px] font-medium text-faint">Plan d'entrainement</span>
           </div>
         </div>
-        <span :if={@weeks > 0} class="chip">{@weeks} semaines</span>
+        <span :if={@weeks > 0} class="chip">{count(@weeks, "semaine")}</span>
       </header>
 
       <main class="board flex-1 overflow-y-auto pb-28">
@@ -332,7 +332,7 @@ defmodule SoleusWeb.PlanLive do
           style="color: var(--color-fatigue)"
         >
           <span :if={is_number(@assessment.weeks_needed)}>
-            Il faudrait {round(@assessment.weeks_needed)} semaines pour atteindre ce
+            Il faudrait {count(round(@assessment.weeks_needed), "semaine")} pour atteindre ce
             temps, contre {@assessment.weeks_available} disponibles.
           </span>
           <span :if={@assessment.weeks_needed == :never}>
@@ -466,7 +466,7 @@ defmodule SoleusWeb.PlanLive do
         <.stat
           label="seances faites"
           value={"#{@adherence.summary.done} / #{@adherence.summary.planned}"}
-          note={"sur #{@adherence.summary.weeks} semaine(s) terminee(s)"}
+          note={"sur " <> count(@adherence.summary.weeks, "semaine terminee", "semaines terminees")}
           tone="signal"
         />
         <.stat
@@ -554,7 +554,9 @@ defmodule SoleusWeb.PlanLive do
         kinds -> "manque : " <> Enum.map_join(kinds, ", ", &SessionKind.label/1)
       end
 
-    fast = if week.too_fast > 0, do: "#{week.too_fast} footing(s) trop rapide(s)"
+    fast =
+      if week.too_fast > 0,
+        do: count(week.too_fast, "footing trop rapide", "footings trop rapides")
 
     [missing, fast] |> Enum.reject(&is_nil/1) |> Enum.join(" · ")
   end

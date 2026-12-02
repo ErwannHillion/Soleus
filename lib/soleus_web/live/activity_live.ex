@@ -221,7 +221,7 @@ defmodule SoleusWeb.ActivityLive do
     <section class="card">
       <.panel_head
         title={if @structured?, do: "Seance structuree", else: "Tours"}
-        note={"#{length(@laps)} tours"}
+        note={count(length(@laps), "tour")}
       />
 
       <%!-- Le resume des series en tete : c'est la premiere chose qu'on

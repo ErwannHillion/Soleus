@@ -32,7 +32,13 @@ end
 #
 # Optionnelle : sans elle, l'import de fichiers FIT fonctionne normalement,
 # seule la synchronisation automatique est inactive.
-config :soleus, garmin_api_key: System.get_env("GARMIN_API_KEY")
+#
+# Jamais lue en test : une cle exportee dans le shell du poste rendait les
+# tests dependants de l'environnement, et un `mix test` programmait de vrais
+# jobs de synchronisation.
+if config_env() != :test do
+  config :soleus, garmin_api_key: System.get_env("GARMIN_API_KEY")
+end
 
 config :soleus, SoleusWeb.Endpoint,
   http: [port: String.to_integer(System.get_env("PORT", "4006"))]

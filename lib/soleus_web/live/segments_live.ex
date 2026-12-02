@@ -44,7 +44,7 @@ defmodule SoleusWeb.SegmentsLive do
             <span class="text-[11px] font-medium text-faint">Segments</span>
           </div>
         </div>
-        <span :if={@segments} class="chip">{length(@segments)} segments</span>
+        <span :if={@segments} class="chip">{count(length(@segments), "segment")}</span>
       </header>
 
       <main class="board flex-1 overflow-y-auto pb-28">
@@ -116,7 +116,7 @@ defmodule SoleusWeb.SegmentsLive do
           </span>
         </span>
         <span class="num text-[11px] text-faint">
-          {@segment.count} passages · {@segment.activity_count} sorties
+          {count(@segment.count, "passage")} · {count(@segment.activity_count, "sortie")}
         </span>
       </div>
 

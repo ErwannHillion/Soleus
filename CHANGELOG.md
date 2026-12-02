@@ -144,6 +144,11 @@ fichier, au format [Keep a Changelog](https://keepachangelog.com/fr/1.0.0/).
 
 ### Fixed
 
+- Les compteurs s'accordent : « 1 sortie tracée » et non « 1 sorties », plus
+  de « séance(s) » ni de « footing(s) »
+- Les tests lisaient la clé Garmin exportée dans le shell : avec une clé
+  posée, trois tests échouaient et le démarrage en test programmait de vraies
+  synchronisations
 - La page Forme plantait sur une base vide : la part de temps facile par
   allure vaut `nil` sans modele ajuste, et `round/1` la refusait
 - Faisabilite d'un objectif et projections calees sur la tendance des douze

@@ -86,7 +86,7 @@ defmodule SoleusWeb.DashboardLiveTest do
       {:ok, _live, html} = live(conn, ~p"/carte")
 
       assert html =~ "phx-hook=\"RouteMap\""
-      assert html =~ "1 sorties tracees"
+      assert html =~ "1 sortie tracee"
     end
 
     test "la liste des seances donne le type de chaque course", %{conn: conn} do

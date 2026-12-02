@@ -86,6 +86,7 @@ defmodule SoleusWeb do
       import Phoenix.HTML
       # Core UI components
       import SoleusWeb.CoreComponents
+      import SoleusWeb.Text, only: [count: 2, count: 3]
 
       # Common modules used in templates
       alias Phoenix.LiveView.JS

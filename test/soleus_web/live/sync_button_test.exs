@@ -61,7 +61,7 @@ defmodule SoleusWeb.SyncButtonTest do
       assert render(live) =~ "3 / 7"
 
       Sync.broadcast({:sync, :done, %{imported: 2, seen: 7}})
-      assert render(live) =~ "2 nouvelle(s)"
+      assert render(live) =~ "2 nouvelles"
     end
 
     test "une synchronisation sans nouveaute le dit, au lieu de rester muette", %{conn: conn} do
