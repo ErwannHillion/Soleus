@@ -20,6 +20,11 @@ fichier, au format [Keep a Changelog](https://keepachangelog.com/fr/1.0.0/).
 
 ### Added
 
+- Forme le jour de course : le modèle de forme déroulé sur les charges du
+  plan, jusqu'au jour J, avec le verdict (fatigué, juste, frais, trop frais)
+  et l'allègement à appliquer aux sept derniers jours pour arriver frais.
+  Sur le plan suivi en graphe, sur le plan en préparation en une ligne. La
+  fraîcheur se juge en part de la charge chronique, pas en points absolus
 - Type de chaque séance déduit des mesures et non du nom — footing, sortie
   longue, seuil/tempo, fractionné, récupération — jugé contre la vitesse
   critique du moment ; répartition par type sur la page séances

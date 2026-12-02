@@ -310,6 +310,151 @@ defmodule SoleusWeb.Charts do
     """
   end
 
+  # -- forme jusqu'au jour de course ------------------------------------------
+
+  attr :history, :list, required: true, doc: "lignes de `DailyLoad` recentes, triees"
+  attr :projection, :list, required: true, doc: "jours projetes par `Coaching.Taper`"
+  attr :band, :any, required: true, doc: "`{bas, haut}` de la forme visee, en part de CTL"
+  attr :id, :string, default: "taper-chart"
+  attr :width, :integer, default: 1400
+  attr :height, :integer, default: 220
+  attr :class, :string, default: nil
+
+  @doc """
+  Forme des dernieres semaines, puis forme prevue jusqu'au jour de course.
+
+  Le mesure est en trait plein, le prevu en pointille : les deux se lisent sur
+  la meme courbe, sans que l'on puisse prendre l'un pour l'autre. La bande est
+  la zone « frais » ; elle suit la charge chronique, puisque la forme visee y
+  est proportionnelle.
+  """
+  def taper_chart(assigns) do
+    width = assigns.width
+    pad_left = 42
+    pad_right = 12
+    days = assigns.history ++ assigns.projection
+    n = max(length(days), 1)
+    {low, high} = assigns.band
+
+    bound =
+      days
+      |> Enum.flat_map(&[abs(&1.tsb || 0.0), high * (&1.ctl || 0.0)])
+      |> Enum.max(fn -> 10.0 end)
+      |> then(&max(&1 * 1.15, 4.0))
+
+    x = fn i -> scale(i, {0, max(n - 1, 1)}, {pad_left, width - pad_right}) end
+    y = fn v -> scale(v || 0.0, {-bound, bound}, {assigns.height - 20, 10}) end
+    indexed = Enum.with_index(days)
+    split = length(assigns.history)
+
+    band =
+      Enum.map(indexed, fn {d, i} -> {x.(i), y.(high * (d.ctl || 0.0))} end) ++
+        (indexed
+         |> Enum.reverse()
+         |> Enum.map(fn {d, i} -> {x.(i), y.(low * (d.ctl || 0.0))} end))
+
+    path = fn rows -> rows |> Enum.map(fn {d, i} -> {x.(i), y.(d.tsb)} end) |> to_path() end
+    {past, future} = Enum.split(indexed, split)
+    # Le pointille repart du dernier jour mesure, sans quoi les deux traits
+    # ne se toucheraient pas.
+    future = Enum.take(past, -1) ++ future
+    {race, race_i} = List.last(indexed)
+
+    assigns =
+      assigns
+      |> assign(:band_path, to_path(band) <> " Z")
+      |> assign(:past_path, path.(past))
+      |> assign(:future_path, path.(future))
+      |> assign(:zero, y.(0.0))
+      |> assign(:today_x, x.(max(split - 1, 0)))
+      |> assign(:race_x, x.(race_i))
+      |> assign(:race_y, y.(race.tsb))
+      |> assign(:race_tsb, race.tsb)
+      |> assign(:x_labels, week_ticks(days, x))
+      |> assign(:hover, taper_hover(indexed, x, width, split))
+
+    ~H"""
+    <.chart_frame id={@id} hover={@hover} class={@class}>
+      <svg viewBox={"0 0 #{@width} #{@height}"} style={aspect(@width, @height)} role="img">
+        <title>Forme prevue jusqu'au jour de course</title>
+
+        <path d={@band_path} fill="var(--color-form)" opacity="0.12" />
+        <line
+          x1="42"
+          x2={@width - 12}
+          y1={@zero}
+          y2={@zero}
+          stroke="var(--color-line-bright)"
+          stroke-width="1"
+        />
+        <line
+          x1={@today_x}
+          x2={@today_x}
+          y1="6"
+          y2={@height - 20}
+          stroke="var(--color-line-bright)"
+          stroke-dasharray="2 3"
+        />
+        <text
+          x={@today_x + 5}
+          y="16"
+          fill="var(--color-faint)"
+          font-size="10.5"
+          font-family="var(--font-num)"
+        >
+          aujourd'hui
+        </text>
+
+        <path d={@past_path} fill="none" stroke="var(--color-signal)" stroke-width="2.5" />
+        <path
+          d={@future_path}
+          fill="none"
+          stroke="var(--color-signal)"
+          stroke-width="2.5"
+          stroke-dasharray="6 5"
+        />
+        <circle cx={@race_x} cy={@race_y} r="6" fill={form_color(@race_tsb)} />
+
+        <g>
+          <text
+            :for={{label, px} <- @x_labels}
+            x={px}
+            y={@height - 5}
+            text-anchor="middle"
+            fill="var(--color-faint)"
+            font-size="10.5"
+            font-family="var(--font-num)"
+          >
+            {label}
+          </text>
+        </g>
+      </svg>
+    </.chart_frame>
+    """
+  end
+
+  # Un repere par lundi : sur douze semaines, les mois seraient trop rares.
+  defp week_ticks(days, x) do
+    days
+    |> Enum.with_index()
+    |> Enum.filter(fn {day, _i} -> Date.day_of_week(day.date) == 1 end)
+    |> Enum.map(fn {day, i} -> {"#{day.date.day}/#{day.date.month}", x.(i)} end)
+  end
+
+  defp taper_hover(indexed, x, width, split) do
+    Enum.map(indexed, fn {day, i} ->
+      %{
+        x: percent(x.(i), width),
+        label: long_date(day.date) <> if(i >= split, do: " · prevu", else: ""),
+        rows: [
+          %{k: "forme", v: signed1(day.tsb), c: form_color(day.tsb)},
+          %{k: "charge chronique", v: round1(day.ctl), c: "var(--color-signal)"},
+          %{k: "charge du jour", v: round1(day.load), c: "var(--color-faint)"}
+        ]
+      }
+    end)
+  end
+
   # -- courbe vitesse-duree ---------------------------------------------------
 
   attr :efforts, :list,

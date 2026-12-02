@@ -10,6 +10,7 @@ defmodule SoleusWeb.PlanLive do
 
   use SoleusWeb, :live_view
 
+  import SoleusWeb.Charts, only: [taper_chart: 1]
   import SoleusWeb.Dock
   import SoleusWeb.Viz
 
@@ -17,7 +18,7 @@ defmodule SoleusWeb.PlanLive do
   alias Soleus.Analytics.Pace
   alias Soleus.Analytics.SessionKind
   alias Soleus.Coaching
-  alias Soleus.Coaching.{Feasibility, Plan, Target}
+  alias Soleus.Coaching.{Feasibility, Plan, Taper, Target}
 
   # Distances proposees, avec leur denivele usuel a titre indicatif. L'athlete
   # reste libre de saisir ce qu'il veut.
@@ -42,8 +43,18 @@ defmodule SoleusWeb.PlanLive do
   # place : c'est une copie figee, pas un etat de la page.
   defp load_adopted(socket) do
     case Coaching.active_plan() do
-      nil -> assign(socket, adopted: nil, adherence: nil)
-      plan -> assign(socket, adopted: plan, adherence: Coaching.adherence(plan))
+      nil ->
+        assign(socket, adopted: nil, adherence: nil, adopted_form: nil)
+
+      plan ->
+        adherence = Coaching.adherence(plan)
+
+        assign(socket,
+          adopted: plan,
+          adherence: adherence,
+          adopted_form: Coaching.race_day_form(plan, adherence),
+          form_history: Analytics.load_series(28)
+        )
     end
   end
 
@@ -104,6 +115,7 @@ defmodule SoleusWeb.PlanLive do
         assign(socket,
           assessment: nil,
           plan: nil,
+          race_form: nil,
           weeks: 0,
           error: "Renseigne une date et une distance"
         )
@@ -128,6 +140,7 @@ defmodule SoleusWeb.PlanLive do
         assign(socket,
           assessment: nil,
           plan: nil,
+          race_form: nil,
           weeks: weeks,
           error: "Temps cible incomprehensible"
         )
@@ -143,10 +156,12 @@ defmodule SoleusWeb.PlanLive do
         # avant.
         goal_time = target_or_achievable(target, assessment)
         race_pace = goal_time && distance / goal_time
+        plan = Plan.build(%{weeks: weeks, sport: "run", race_pace_ms: race_pace})
 
         socket
         |> assign(:assessment, assessment)
-        |> assign(:plan, Plan.build(%{weeks: weeks, sport: "run", race_pace_ms: race_pace}))
+        |> assign(:plan, plan)
+        |> assign(:race_form, Coaching.draft_race_day_form(plan, date))
         |> assign(:weeks, weeks)
         |> assign(:race, %{
           date: date,
@@ -203,6 +218,7 @@ defmodule SoleusWeb.PlanLive do
 
       <main class="board flex-1 overflow-y-auto pb-28">
         <.adherence_panel :if={@adopted} adopted={@adopted} adherence={@adherence} />
+        <.race_form_panel :if={@adopted_form} form={@adopted_form} history={@form_history} />
 
         <form id="plan-form" phx-change="change" class="card px-5 py-4">
           <div class="flex flex-wrap items-end gap-x-8 gap-y-4">
@@ -263,6 +279,7 @@ defmodule SoleusWeb.PlanLive do
           :if={@plan && @plan.weeks != []}
           plan={@plan}
           race={@race}
+          race_form={@race_form}
           adopted?={not is_nil(@adopted)}
         />
       </main>
@@ -351,6 +368,7 @@ defmodule SoleusWeb.PlanLive do
 
   attr :plan, :map, required: true
   attr :race, :map, required: true
+  attr :race_form, :map, default: nil
   attr :adopted?, :boolean, default: false
 
   defp plan_table(assigns) do
@@ -363,6 +381,9 @@ defmodule SoleusWeb.PlanLive do
             {@plan.frequency} par semaine · charge {round(@plan.start_weekly_load)} → {round(
               @plan.peak_weekly_load
             )}
+          </span>
+          <span :if={@race_form} class="chip" title={cut_advice(@race_form)}>
+            jour J : {elem(@race_form.verdict, 1)}
           </span>
           <button
             type="button"
@@ -527,6 +548,85 @@ defmodule SoleusWeb.PlanLive do
     </section>
     """
   end
+
+  attr :form, :map, required: true
+  attr :history, :list, required: true
+
+  # La forme prevue le jour de course, si le plan suivi est tenu a la lettre
+  # a partir d'aujourd'hui.
+  defp race_form_panel(assigns) do
+    ~H"""
+    <section class="card">
+      <div class="flex flex-wrap items-baseline justify-between gap-2 px-5 pb-2 pt-4">
+        <h2 class="text-sm font-semibold text-text">Forme le jour J</h2>
+        <span class="text-[11px] font-medium text-faint">
+          si le plan est tenu d'ici la course
+        </span>
+      </div>
+
+      <div class="grid grid-cols-2 gap-2 px-4 pb-2 md:grid-cols-4">
+        <.stat
+          label="verdict"
+          value={elem(@form.verdict, 1)}
+          tone={race_tone(elem(@form.verdict, 0))}
+          small
+        />
+        <.stat
+          label="forme prevue"
+          value={signed(@form.race.tsb)}
+          note={ratio_note(@form.ratio)}
+          tone={race_tone(elem(@form.verdict, 0))}
+        />
+        <.stat
+          label="charge chronique"
+          value={"#{round(@form.ctl_now)} → #{round(@form.race.ctl)}"}
+          note="aujourd'hui, puis le jour J"
+        />
+        <.stat label="a ajuster" value={cut_value(@form.cut)} note={cut_advice(@form)} small />
+      </div>
+
+      <div class="px-5 pb-2">
+        <.taper_chart history={@history} projection={@form.days} band={Taper.band()} />
+      </div>
+
+      <p class="max-w-prose px-5 pb-5 text-[11px] leading-relaxed text-faint">
+        La forme est rapportee a la charge chronique : la zone verte va de {percent_of(
+          elem(Taper.band(), 0)
+        )} a {percent_of(elem(Taper.band(), 1))} de la condition. Les seances de chaque
+        semaine sont reparties a intervalles reguliers, faute de jour prescrit.
+      </p>
+    </section>
+    """
+  end
+
+  defp signed(value) when value >= 0, do: "+#{Float.round(value, 1)}"
+  defp signed(value), do: "#{Float.round(value, 1)}"
+
+  defp ratio_note(nil), do: nil
+  defp ratio_note(ratio), do: "#{percent_of(ratio)} de la condition"
+
+  defp percent_of(ratio), do: "#{round(ratio * 100)} %"
+
+  defp cut_value(nil), do: "rien"
+  defp cut_value(:not_enough), do: "toute la fin de cycle"
+  defp cut_value(cut), do: "−#{round(cut * 100)} %"
+
+  defp cut_advice(%{cut: nil, verdict: {:stale, _}}),
+    do: "L'affutage est long : la condition s'erode avant la course"
+
+  defp cut_advice(%{cut: nil}), do: "L'affutage prevu fait arriver frais"
+
+  defp cut_advice(%{cut: :not_enough}),
+    do: "Meme une derniere semaine sans courir ne suffirait pas : alleger les semaines d'avant"
+
+  defp cut_advice(%{cut: cut}),
+    do: "Alleger de #{round(cut * 100)} % la charge des sept derniers jours pour arriver frais"
+
+  defp race_tone(:fresh), do: "form"
+  defp race_tone(:flat), do: "fatigue"
+  defp race_tone(:stale), do: "fatigue"
+  defp race_tone(:tired), do: "alert"
+  defp race_tone(_unknown), do: "text"
 
   defp first_start(%{weeks: [first | _]}), do: Date.from_iso8601!(first["start"])
   defp first_start(%{race_date: date}), do: date

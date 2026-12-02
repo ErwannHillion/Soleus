@@ -103,6 +103,29 @@ defmodule SoleusWeb.PlanLiveTest do
       assert Soleus.Coaching.active_plan() == nil
     end
 
+    test "la forme du jour J est prevue a partir de la charge du jour", %{conn: conn} do
+      today = Date.utc_today()
+
+      for offset <- -30..0 do
+        Repo.insert!(%Soleus.Analytics.DailyLoad{
+          date: Date.add(today, offset),
+          load: 10.0,
+          ctl: 10.0,
+          atl: 10.0,
+          tsb: 0.0
+        })
+      end
+
+      {:ok, live, html} = live(conn, ~p"/plan")
+      # Le plan en preparation annonce deja son verdict.
+      assert html =~ "jour J :"
+
+      html = live |> element("button", "Suivre ce plan") |> render_click()
+
+      assert html =~ "Forme le jour J"
+      assert html =~ "taper-chart"
+    end
+
     test "un plan suivi survit au rechargement de la page", %{conn: conn} do
       {:ok, live, _html} = live(conn, ~p"/plan")
       live |> element("button", "Suivre ce plan") |> render_click()

@@ -11,7 +11,7 @@ defmodule Soleus.Coaching do
   import Ecto.Query
 
   alias Soleus.Analytics
-  alias Soleus.Coaching.{Adherence, AdoptedPlan, Plan}
+  alias Soleus.Coaching.{Adherence, AdoptedPlan, Plan, Taper}
   alias Soleus.Repo
   alias Soleus.Training
 
@@ -90,5 +90,54 @@ defmodule Soleus.Coaching do
     activities = Training.activities_between("run", first, race_date)
 
     Adherence.compute(weeks, activities, Analytics.session_kinds(activities), Date.utc_today())
+  end
+
+  @doc """
+  Forme prevue le jour de course du plan suivi, seances deja courues de la
+  semaine en cours deduites. Voir `Soleus.Coaching.Taper`.
+  """
+  @spec race_day_form(AdoptedPlan.t(), map()) :: map() | nil
+  def race_day_form(%AdoptedPlan{weeks: weeks, race_date: race_date}, adherence) do
+    done =
+      Map.new(adherence.weeks, fn row -> {row.index, row.done_count} end)
+
+    weeks
+    |> Enum.map(fn week ->
+      %{
+        start: Date.from_iso8601!(week["start"]),
+        loads: Enum.map(week["sessions"] || [], &(&1["load"] || 0.0)),
+        done: Map.get(done, week["index"], 0)
+      }
+    end)
+    |> forecast(race_date)
+  end
+
+  @doc """
+  Forme prevue le jour de course d'un plan pas encore suivi, tel que
+  `Coaching.Plan.build/1` le produit.
+  """
+  @spec draft_race_day_form(map(), Date.t()) :: map() | nil
+  def draft_race_day_form(%{weeks: []}, _race_date), do: nil
+
+  def draft_race_day_form(%{weeks: weeks}, race_date) do
+    total = length(weeks)
+
+    weeks
+    |> Enum.map(fn week ->
+      %{
+        start: Plan.week_start(race_date, total, week.index),
+        loads: Enum.map(week.sessions, & &1.load),
+        done: 0
+      }
+    end)
+    |> forecast(race_date)
+  end
+
+  defp forecast(weeks, race_date) do
+    seed = Analytics.current_form()
+    today = Date.utc_today()
+    planned = Taper.schedule(weeks, today, race_date)
+
+    Taper.project(seed, planned, race_date)
   end
 end
