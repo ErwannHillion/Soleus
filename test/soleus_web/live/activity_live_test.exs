@@ -108,6 +108,38 @@ defmodule SoleusWeb.ActivityLiveTest do
     end
   end
 
+  describe "course" do
+    test "marquer une seance comme course affiche sa lecture, et la marque se retire", %{
+      conn: conn
+    } do
+      act = activity(%{elapsed_time_s: 3000}) |> with_series()
+
+      {:ok, live, html} = live(conn, ~p"/seance/#{act.id}")
+      refute html =~ "Lecture de la course"
+
+      html = live |> element("button", "Marquer comme course") |> render_click()
+
+      assert html =~ "Lecture de la course"
+      assert html =~ "aucun modele avant cette date"
+      assert Repo.get!(Activity, act.id).race
+
+      html = live |> element("button[phx-click=toggle_race]") |> render_click()
+
+      refute html =~ "Lecture de la course"
+      refute Repo.get!(Activity, act.id).race
+    end
+
+    test "le type d'evenement Garmin marque la course, sans jamais la demarquer" do
+      act = activity()
+
+      Training.apply_summary(act.id, %{"eventTypeId" => 1})
+      assert Repo.get!(Activity, act.id).race
+
+      Training.apply_summary(act.id, %{"eventTypeId" => 9})
+      assert Repo.get!(Activity, act.id).race
+    end
+  end
+
   describe "seance ordinaire" do
     test "les tours automatiques au kilometre ne passent pas pour des series", %{conn: conn} do
       # Garmin marque les tours automatiques `interval`, qui serait tentant a

@@ -24,9 +24,11 @@ defmodule Soleus.Analytics do
     Load,
     ModelFit,
     Pace,
+    Race,
     Regression,
     Segments,
     SessionKind,
+    Splits,
     Vdot,
     Workouts
   }
@@ -518,6 +520,74 @@ defmodule Soleus.Analytics do
         limit: 1
     )
   end
+
+  # -- courses ----------------------------------------------------------------
+
+  # Un effort record compte comme meilleur temps anterieur sur la distance
+  # d'une course s'il en est a moins de 3 % : un 10 km officiel mesure 10,1 km
+  # au GPS.
+  @race_distance_tolerance 0.03
+
+  @doc """
+  Le temps que le moteur predisait pour une distance, avec le modele ajuste
+  la veille d'une date. Meme cascade que `predictions/3`.
+  """
+  @spec predicted_time(String.t(), number(), Date.t()) :: float() | nil
+  def predicted_time(sport, distance_m, date) do
+    case fit_on(sport, Date.add(date, -1)) do
+      nil ->
+        nil
+
+      fit ->
+        exponent = fit.endurance_exponent || @literature_exponent
+        predict_distance(distance_m, cs_of(fit), exponent, [])
+    end
+  end
+
+  @doc """
+  Analyse d'une course. Voir `Soleus.Analytics.Race`.
+
+  Decode les series de la seance, sauf si l'appelant passe deja ses portions
+  kilometriques : a n'appeler que pour une course affichee.
+  """
+  @spec race_analysis(Training.Activity.t(), [map()] | nil) :: map()
+  def race_analysis(activity, splits \\ nil) do
+    splits = splits || race_splits(activity)
+
+    Race.analyze(
+      activity,
+      splits,
+      activity.distance_m &&
+        predicted_time(activity.sport, activity.distance_m, activity.local_date),
+      previous_best(activity)
+    )
+  end
+
+  @doc "Toutes les courses d'un sport, analysees, de la plus recente a la plus ancienne."
+  @spec races(String.t()) :: [map()]
+  def races(sport \\ "run") do
+    sport |> Training.races() |> Enum.map(&race_analysis/1)
+  end
+
+  defp race_splits(activity) do
+    case Training.load_series(activity) do
+      nil -> []
+      series -> Splits.per_kilometer(series)
+    end
+  end
+
+  defp previous_best(%{distance_m: distance} = activity) when is_number(distance) do
+    activity.sport
+    |> Training.distance_efforts()
+    |> Enum.filter(fn effort ->
+      Date.before?(effort.local_date, activity.local_date) and
+        abs(effort.distance_m - distance) / distance <= @race_distance_tolerance
+    end)
+    |> Enum.map(& &1.duration_s)
+    |> Enum.min(fn -> nil end)
+  end
+
+  defp previous_best(_activity), do: nil
 
   # -- types de seance --------------------------------------------------------
 

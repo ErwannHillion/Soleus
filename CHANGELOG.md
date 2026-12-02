@@ -20,6 +20,12 @@ fichier, au format [Keep a Changelog](https://keepachangelog.com/fr/1.0.0/).
 
 ### Added
 
+- Courses : une séance se marque comme course depuis sa page, ou dans Garmin
+  Connect avant l'import. Sa lecture donne le temps, la prédiction du modèle
+  de la veille, le meilleur temps antérieur sur la distance, le split, le
+  départ et la dérive cardiaque, avec un verdict sur la gestion de l'allure
+  (régulière, negative split, départ trop rapide…). Liste des courses sur la
+  page prédictions, avec la même convention d'écart que la calibration
 - Page Séries : les séances de séries qui reviennent (8 × 45 s, 6 × 400 m…),
   reconnues seules à partir des tours de la montre, alignées pour suivre
   l'allure moyenne, la meilleure, la tenue des dernières séries face aux

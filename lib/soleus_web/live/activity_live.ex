@@ -22,16 +22,36 @@ defmodule SoleusWeb.ActivityLive do
   def mount(%{"id" => id}, _session, socket) do
     activity = Training.get_activity!(id)
     series = Training.load_series(activity) || %{}
+    splits = Splits.per_kilometer(series)
 
     {:ok,
      socket
      |> assign(:activity, activity)
      |> assign(:laps, Training.laps(activity))
      |> assign(:workout, Analytics.workout_of(activity))
-     |> assign(:splits, Splits.per_kilometer(series))
+     |> assign(:splits, splits)
+     |> assign_race(splits)
      |> assign(:track, Splits.coordinates(series))
      |> assign(:charts, charts(series))
      |> assign(:page_title, activity.name || "Seance")}
+  end
+
+  # L'analyse de course ne se calcule que pour une course : elle lit la
+  # prediction de la veille et tous les efforts records.
+  defp assign_race(socket, splits) do
+    activity = socket.assigns.activity
+    race = if activity.race, do: Analytics.race_analysis(activity, splits)
+    assign(socket, :race, race)
+  end
+
+  @impl true
+  def handle_event("toggle_race", _params, socket) do
+    activity = Training.set_race(socket.assigns.activity, not socket.assigns.activity.race)
+
+    {:noreply,
+     socket
+     |> assign(:activity, activity)
+     |> assign_race(socket.assigns.splits)}
   end
 
   # Les series tracables, dans l'ordre d'interet. Une serie absente du
@@ -138,7 +158,25 @@ defmodule SoleusWeb.ActivityLive do
             </span>
           </div>
         </div>
-        <span class="chip">{@activity.sport}</span>
+        <div class="flex items-center gap-2">
+          <button
+            type="button"
+            phx-click="toggle_race"
+            class={[
+              "segment border",
+              if(@activity.race, do: "segment-active border-signal", else: "border-line")
+            ]}
+            title={
+              if @activity.race,
+                do: "Retirer la marque de course",
+                else: "Marquer cette seance comme une course"
+            }
+          >
+            <span class="hero-flag h-3.5 w-3.5 bg-current align-[-2px]"></span>
+            {if @activity.race, do: "Course", else: "Marquer comme course"}
+          </button>
+          <span class="chip">{@activity.sport}</span>
+        </div>
       </header>
 
       <main class="board flex-1 overflow-y-auto pb-28">
@@ -188,6 +226,8 @@ defmodule SoleusWeb.ActivityLive do
             />
           </section>
         </div>
+
+        <.race_panel :if={@race} race={@race} />
 
         <.details_panel activity={@activity} />
 
@@ -630,6 +670,90 @@ defmodule SoleusWeb.ActivityLive do
     </div>
     """
   end
+
+  attr :race, :map, required: true
+
+  # Le resultat, ce que le moteur attendait, la gestion de l'allure. Le detail
+  # kilometre par kilometre reste plus bas, dans les tours ou les portions.
+  defp race_panel(assigns) do
+    ~H"""
+    <section class="card card-signal">
+      <.panel_head title="Lecture de la course" note={elem(@race.verdict, 1)} />
+
+      <div class="grid grid-cols-2 gap-2 px-4 pb-4 md:grid-cols-3 xl:grid-cols-6">
+        <.race_tile
+          label="temps"
+          value={Pace.format_duration(@race.time_s)}
+          note={@race.speed_ms && "#{Pace.format(@race.speed_ms)}/km, pauses comprises"}
+          tone="text-signal"
+        />
+        <.race_tile
+          label="predit la veille"
+          value={Pace.format_duration(@race.predicted_s)}
+          note={prediction_note(@race.prediction_gap)}
+          tone={gap_tone(@race.prediction_gap)}
+        />
+        <.race_tile
+          label="meilleur temps avant"
+          value={Pace.format_duration(@race.previous_best_s)}
+          note={best_note(@race)}
+          tone={if @race.record?, do: "text-form", else: "text-text"}
+        />
+        <.race_tile
+          label="split"
+          value={signed_percent(@race.pacing && @race.pacing.split)}
+          note="2e moitie contre 1re, en temps"
+          tone={split_tone(@race.pacing && @race.pacing.split)}
+        />
+        <.race_tile
+          label="depart"
+          value={signed_percent(@race.pacing && @race.pacing.start)}
+          note="1er km contre l'allure moyenne"
+        />
+        <.race_tile
+          label="derive cardiaque"
+          value={signed_percent(@race.pacing && @race.pacing.hr_drift)}
+          note="FC de la 2e moitie contre la 1re"
+        />
+      </div>
+    </section>
+    """
+  end
+
+  attr :label, :string, required: true
+  attr :value, :string, required: true
+  attr :note, :string, default: nil
+  attr :tone, :string, default: "text-text"
+
+  defp race_tile(assigns) do
+    ~H"""
+    <div class="tile px-4 py-3.5">
+      <div class="label">{@label}</div>
+      <div class={["display mt-2 text-[1.75rem]", @tone]}>{@value}</div>
+      <div :if={@note} class="mt-1.5 text-[10px] text-faint">{@note}</div>
+    </div>
+    """
+  end
+
+  defp prediction_note(nil), do: "aucun modele avant cette date"
+  defp prediction_note(gap) when gap >= 0, do: "#{signed_percent(gap)} : plus vite que prevu"
+  defp prediction_note(gap), do: "#{signed_percent(gap)} : plus lent que prevu"
+
+  defp best_note(%{record?: true}), do: "record battu"
+  defp best_note(%{previous_best_s: nil}), do: "aucun effort comparable avant"
+  defp best_note(_race), do: "sur la meme distance, a l'entrainement compris"
+
+  defp gap_tone(gap) when is_number(gap) and gap >= 0, do: "text-form"
+  defp gap_tone(gap) when is_number(gap) and gap < -0.03, do: "text-fatigue"
+  defp gap_tone(_gap), do: "text-text"
+
+  defp split_tone(split) when is_number(split) and split > 0.02, do: "text-fatigue"
+  defp split_tone(split) when is_number(split) and split < -0.01, do: "text-form"
+  defp split_tone(_split), do: "text-text"
+
+  defp signed_percent(nil), do: "—"
+  defp signed_percent(value) when value >= 0, do: "+#{Float.round(value * 100, 1)} %"
+  defp signed_percent(value), do: "#{Float.round(value * 100, 1)} %"
 
   attr :title, :string, required: true
   attr :note, :any, default: nil

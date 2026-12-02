@@ -69,6 +69,10 @@ defmodule Soleus.Training.Activity do
     field :water_ml, :integer
     field :power_zone_s, {:array, :integer}
 
+    # Course plutot qu'entrainement : posee a la main ou par le type
+    # d'evenement Garmin. Voir `Soleus.Analytics.Race`.
+    field :race, :boolean, default: false
+
     field :analyzed_at, :utc_datetime
 
     has_one :stream, Soleus.Training.Stream

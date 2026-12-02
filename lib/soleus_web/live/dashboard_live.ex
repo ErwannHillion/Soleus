@@ -42,7 +42,7 @@ defmodule SoleusWeb.DashboardLive do
      |> assign(period: 182, sport_filter: "run", selection: nil)
      |> assign(compare: default_compare())
      |> assign(sync: initial_sync_state())
-     |> assign(routes: [], readiness_check: nil)
+     |> assign(routes: [], readiness_check: nil, races: [])
      |> load_data()}
   end
 
@@ -147,6 +147,10 @@ defmodule SoleusWeb.DashboardLive do
 
   defp refresh_routes(%{assigns: %{live_action: :body}} = socket) do
     assign(socket, :readiness_check, Signals.readiness_check())
+  end
+
+  defp refresh_routes(%{assigns: %{live_action: :predictions}} = socket) do
+    assign(socket, :races, Analytics.races(socket.assigns.sport_filter || "run"))
   end
 
   defp refresh_routes(socket), do: socket
@@ -2080,10 +2084,83 @@ defmodule SoleusWeb.DashboardLive do
         </section>
       </div>
 
+      <.races_panel races={@races} />
       <.calibration_panel calibration={@calibration} />
     </div>
     """
   end
+
+  # -- courses ----------------------------------------------------------------
+
+  attr :races, :list, required: true
+
+  # Les courses marquees, chacune face a ce que le moteur en attendait la
+  # veille et avec la lecture de sa gestion d'allure. Meme convention d'ecart
+  # que la calibration juste en dessous.
+  defp races_panel(assigns) do
+    ~H"""
+    <section class="card">
+      <.panel_head title="Courses" note={races_note(@races)} />
+
+      <p :if={@races == []} class="max-w-prose px-5 pb-5 text-[11px] leading-relaxed text-faint">
+        Aucune course pour l'instant. Une seance se marque comme course depuis
+        sa page, ou dans Garmin Connect avant l'import ; elle est alors
+        confrontee au temps predit la veille et sa gestion d'allure est lue
+        kilometre par kilometre.
+      </p>
+
+      <div :if={@races != []} class="overflow-x-auto px-4 pb-4">
+        <table class="w-full num text-sm">
+          <thead>
+            <tr class="label border-b border-line text-left">
+              <th class="px-2 py-2 font-medium">Date</th>
+              <th class="px-2 py-2 font-medium">Course</th>
+              <th class="px-2 py-2 text-right font-medium">Temps</th>
+              <th class="px-2 py-2 text-right font-medium">Predit</th>
+              <th class="px-2 py-2 text-right font-medium">Ecart</th>
+              <th class="px-2 py-2 text-right font-medium">Split</th>
+              <th class="px-2 py-2 font-medium">Allure</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr :for={race <- @races} class="row-hover border-b border-line/40">
+              <td class="px-2 py-2 text-faint">{format_date(race.date)}</td>
+              <td class="px-2 py-2">
+                <.link navigate={~p"/seance/#{race.activity_id}"} class="text-text hover:text-signal">
+                  {if race.distance_m, do: distance_label(race.distance_m), else: race.name}
+                </.link>
+                <span :if={race.record?} class="ml-1 text-[10px] font-semibold text-form">record</span>
+              </td>
+              <td class="px-2 py-2 text-right text-text">{Pace.format_duration(race.time_s)}</td>
+              <td class="px-2 py-2 text-right text-dim">
+                {Pace.format_duration(race.predicted_s)}
+              </td>
+              <td
+                class="px-2 py-2 text-right font-semibold"
+                style={"color: #{if race.prediction_gap, do: error_color(race.prediction_gap), else: "var(--color-faint)"}"}
+              >
+                {if race.prediction_gap, do: format_error(race.prediction_gap), else: "—"}
+              </td>
+              <td class="px-2 py-2 text-right text-dim">
+                {split_text(race.pacing)}
+              </td>
+              <td class="px-2 py-2 text-[11px] text-faint">{elem(race.verdict, 1)}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+    """
+  end
+
+  defp races_note([]), do: nil
+  defp races_note(races), do: count(length(races), "course")
+
+  defp split_text(%{split: split}) when is_number(split) and split >= 0,
+    do: "+#{Float.round(split * 100, 1)} %"
+
+  defp split_text(%{split: split}) when is_number(split), do: "#{Float.round(split * 100, 1)} %"
+  defp split_text(_pacing), do: "—"
 
   # -- calibration ------------------------------------------------------------
 

@@ -22,6 +22,17 @@ defmodule SoleusWeb.DashboardLiveTest do
       {:ok, _live, html} = live(conn, ~p"/predictions")
 
       assert html =~ "Calibration du moteur"
+      assert html =~ "Aucune course pour l&#39;instant"
+    end
+
+    test "la page predictions liste les courses marquees", %{conn: conn} do
+      run = insert_run(Date.add(Date.utc_today(), -5), minutes: 50, avg_hr: 170)
+      Soleus.Training.set_race(run, true)
+
+      {:ok, _live, html} = live(conn, ~p"/predictions")
+
+      assert html =~ "1 course"
+      assert html =~ "/seance/#{run.id}"
     end
 
     test "la page foulee presente les dynamiques de course", %{conn: conn} do

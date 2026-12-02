@@ -247,9 +247,18 @@ defmodule Soleus.Training do
       intensity_vigorous_min: round_or_nil(summary["vigorousIntensityMinutes"]),
       body_battery_delta: round_or_nil(summary["differenceBodyBattery"]),
       bmr_calories: round_or_nil(summary["bmrCalories"]),
-      water_ml: round_or_nil(summary["waterEstimated"])
+      water_ml: round_or_nil(summary["waterEstimated"]),
+      race: race_flag(summary)
     }
   end
+
+  # Le type d'evenement pose dans Garmin Connect : 1 dans l'export, `race`
+  # dans la recherche de l'API. Seule la marque est importee, jamais son
+  # absence : une seance marquee course dans Soleus ne doit pas etre demarquee
+  # par un resume ou elle est restee « non categorisee ».
+  defp race_flag(%{"eventTypeId" => 1}), do: true
+  defp race_flag(%{"eventType" => %{"typeKey" => "race"}}), do: true
+  defp race_flag(_summary), do: nil
 
   @doc """
   Temps par zone de puissance, en secondes.
@@ -651,6 +660,25 @@ defmodule Soleus.Training do
     activity
     |> Activity.metrics_changeset(attrs)
     |> Repo.update()
+  end
+
+  @doc """
+  Marque une seance comme course, ou retire la marque.
+
+  Ecrit directement la colonne : la marque est un choix de l'athlete, pas une
+  mesure, et ne passe donc pas par le changeset des metriques.
+  """
+  @spec set_race(Activity.t(), boolean()) :: Activity.t()
+  def set_race(%Activity{id: id} = activity, race?) when is_boolean(race?) do
+    from(a in Activity, where: a.id == ^id) |> Repo.update_all(set: [race: race?])
+    %{activity | race: race?}
+  end
+
+  @doc "Les courses d'un sport, de la plus recente a la plus ancienne."
+  @spec races(String.t()) :: [Activity.t()]
+  def races(sport \\ "run") do
+    from(a in Activity, where: a.race and a.sport == ^sport, order_by: [desc: a.started_at])
+    |> Repo.all()
   end
 
   defp maybe_sport(query, nil), do: query
