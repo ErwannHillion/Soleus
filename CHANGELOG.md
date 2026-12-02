@@ -20,6 +20,11 @@ fichier, au format [Keep a Changelog](https://keepachangelog.com/fr/1.0.0/).
 
 ### Added
 
+- Page Séries : les séances de séries qui reviennent (8 × 45 s, 6 × 400 m…),
+  reconnues seules à partir des tours de la montre, alignées pour suivre
+  l'allure moyenne, la meilleure, la tenue des dernières séries face aux
+  premières et la régularité. La page d'une séance situe la séance parmi ses
+  semblables et y renvoie
 - Forme le jour de course : le modèle de forme déroulé sur les charges du
   plan, jusqu'au jour J, avec le verdict (fatigué, juste, frais, trop frais)
   et l'allègement à appliquer aux sept derniers jours pour arriver frais.

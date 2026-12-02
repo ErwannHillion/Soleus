@@ -27,7 +27,8 @@ defmodule Soleus.Analytics do
     Regression,
     Segments,
     SessionKind,
-    Vdot
+    Vdot,
+    Workouts
   }
 
   alias Soleus.Repo
@@ -624,6 +625,36 @@ defmodule Soleus.Analytics do
       end
     end)
     |> Segments.detect()
+  end
+
+  # -- seances repetees -------------------------------------------------------
+
+  @doc """
+  Les seances de series qui reviennent, regroupees par structure. Voir
+  `Soleus.Analytics.Workouts`.
+  """
+  @spec workouts(String.t()) :: [map()]
+  def workouts(sport \\ "run") do
+    activities = Training.activities_between(sport, ~D[1970-01-01], Date.utc_today())
+    laps = activities |> Enum.map(& &1.id) |> Training.laps_by_activity()
+
+    activities
+    |> Enum.map(&Workouts.session(&1, Map.get(laps, &1.id, [])))
+    |> Workouts.group()
+  end
+
+  @doc """
+  La structure d'une seance et sa place parmi celles qui la rejouent, ou
+  `nil` si elle n'a pas de structure reconnue ou qu'elle est la seule.
+  """
+  @spec workout_of(Training.Activity.t()) :: map() | nil
+  def workout_of(activity) do
+    laps = activity.id |> List.wrap() |> Training.laps_by_activity() |> Map.get(activity.id, [])
+
+    case Workouts.signature(laps) do
+      nil -> nil
+      signature -> activity.sport |> workouts() |> Enum.find(&(&1.signature == signature))
+    end
   end
 
   # -- efficacite aerobie -----------------------------------------------------

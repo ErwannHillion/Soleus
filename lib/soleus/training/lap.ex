@@ -16,6 +16,8 @@ defmodule Soleus.Training.Lap do
   # de les traduire : ce sont les memes mots que l'athlete voit dans Connect.
   @intensities ~w(warmup active recovery rest cooldown interval)
 
+  @type t :: %__MODULE__{}
+
   schema "activity_laps" do
     belongs_to :activity, Soleus.Training.Activity
 

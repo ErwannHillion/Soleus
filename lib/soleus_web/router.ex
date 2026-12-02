@@ -25,6 +25,7 @@ defmodule SoleusWeb.Router do
     live "/foulee", DashboardLive, :gait
     live "/carte", DashboardLive, :map
     live "/segments", SegmentsLive, :index
+    live "/series", SeriesLive, :index
     live "/compare", DashboardLive, :compare
     live "/plan", PlanLive, :index
     live "/bilan", ReportLive, :index

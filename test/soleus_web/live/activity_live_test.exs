@@ -85,6 +85,29 @@ defmodule SoleusWeb.ActivityLiveTest do
     end
   end
 
+  describe "seance repetee" do
+    test "renvoie aux seances qui ont rejoue la meme structure", %{conn: conn} do
+      reps = fn duration ->
+        Enum.flat_map(1..4, fn _ -> [{"active", 400, duration}, {"recovery", 140, 75}] end)
+      end
+
+      earlier =
+        activity(%{
+          started_at: DateTime.add(DateTime.utc_now(), -14, :day) |> DateTime.truncate(:second)
+        })
+
+      laps(earlier, reps.(100))
+      act = activity() |> with_series() |> laps(reps.(96))
+
+      {:ok, _live, html} = live(conn, ~p"/seance/#{act.id}")
+
+      assert html =~ "4 × 400 m"
+      assert html =~ "2e fois sur 2"
+      assert html =~ "la plus rapide"
+      assert html =~ "/series?structure=4x400m"
+    end
+  end
+
   describe "seance ordinaire" do
     test "les tours automatiques au kilometre ne passent pas pour des series", %{conn: conn} do
       # Garmin marque les tours automatiques `interval`, qui serait tentant a

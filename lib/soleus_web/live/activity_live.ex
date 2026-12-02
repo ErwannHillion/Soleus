@@ -13,6 +13,7 @@ defmodule SoleusWeb.ActivityLive do
   import SoleusWeb.Charts
   import SoleusWeb.Dock
 
+  alias Soleus.Analytics
   alias Soleus.Analytics.{Decoupling, Load, Pace, Splits}
   alias Soleus.Training
   alias Soleus.Training.Lap
@@ -26,6 +27,7 @@ defmodule SoleusWeb.ActivityLive do
      socket
      |> assign(:activity, activity)
      |> assign(:laps, Training.laps(activity))
+     |> assign(:workout, Analytics.workout_of(activity))
      |> assign(:splits, Splits.per_kilometer(series))
      |> assign(:track, Splits.coordinates(series))
      |> assign(:charts, charts(series))
@@ -193,7 +195,7 @@ defmodule SoleusWeb.ActivityLive do
               recalculee : ils portent l'intensite voulue par la seance et
               incluent les tours manuels. La decoupe kilometrique ne sert que
               pour les fichiers sans tours. --%>
-        <.laps_panel :if={@laps != []} laps={@laps} />
+        <.laps_panel :if={@laps != []} laps={@laps} workout={@workout} activity={@activity} />
 
         <section :if={@laps == [] and @splits != []} class="card">
           <.panel_head title="Portions kilometriques" note={"#{length(@splits)} portions"} />
@@ -206,7 +208,56 @@ defmodule SoleusWeb.ActivityLive do
     """
   end
 
+  attr :workout, :map, required: true
+  attr :activity, :map, required: true
+
+  # La seance face a celles qui ont rejoue la meme structure.
+  defp workout_line(assigns) do
+    sessions = assigns.workout.sessions
+    session = Enum.find(sessions, &(&1.activity_id == assigns.activity.id))
+
+    ranked =
+      sessions
+      |> Enum.filter(&is_number(&1.mean_speed_ms))
+      |> Enum.sort_by(& &1.mean_speed_ms, :desc)
+
+    assigns =
+      assigns
+      |> assign(:session, session)
+      |> assign(:occurrence, Enum.find_index(sessions, &(&1 == session)))
+      |> assign(:rank, Enum.find_index(ranked, &(&1 == session)))
+      |> assign(:total, length(sessions))
+
+    ~H"""
+    <div
+      :if={@session}
+      class="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 border-b border-line px-5 py-2.5 text-[11px] text-faint"
+    >
+      <span>
+        <span class="font-semibold text-dim">{@workout.label}</span>
+        · {occurrence(@occurrence)} sur {@total} · {if @rank == 0,
+          do: "la plus rapide",
+          else: "#{@rank + 1}e en allure"}
+        <span :if={@workout.best && @workout.best != @session}>
+          · meilleure {Pace.format(@workout.best.mean_speed_ms)}/km
+        </span>
+      </span>
+      <.link
+        navigate={~p"/series?structure=#{@workout.slug}"}
+        class="font-medium text-signal hover:underline"
+      >
+        Comparer aux seances semblables
+      </.link>
+    </div>
+    """
+  end
+
+  defp occurrence(0), do: "1re fois"
+  defp occurrence(i), do: "#{i + 1}e fois"
+
   attr :laps, :list, required: true
+  attr :workout, :map, default: nil
+  attr :activity, :map, required: true
 
   defp laps_panel(assigns) do
     structured? = Lap.structured?(assigns.laps)
@@ -242,6 +293,8 @@ defmodule SoleusWeb.ActivityLive do
           </span>
         </div>
       </div>
+
+      <.workout_line :if={@workout} workout={@workout} activity={@activity} />
 
       <%!-- Profil de la seance : un bloc par tour, aussi large que sa duree
             et aussi haut que sa vitesse. La structure d'un fractionne s'y lit

@@ -82,7 +82,7 @@ mix soleus.garmin probe     # forme brute des reponses, a confronter a la traduc
 
 `Analytics` dépend de `Training`, jamais l'inverse.
 
-Pages : accueil, forme, séances, séance, courbe, corps, foulée, carte,
+Pages : accueil, forme, séances, séance, courbe, corps, foulée, carte, séries,
 segments, comparer, plan, bilan, prédictions. Navigation par **dock macOS en
 bas**, vues plein écran.
 
