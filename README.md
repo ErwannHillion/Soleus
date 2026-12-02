@@ -13,7 +13,10 @@ montre Garmin.
 | ![Forme](docs/screenshots/forme.png) **Forme** — charge et forme, calendrier, intensite | ![Seances](docs/screenshots/seances.png) **Seances** — volume hebdomadaire et liste |
 | ![Seance](docs/screenshots/seance.png) **Seance** — trace, series, tours | ![Courbe](docs/screenshots/courbe.png) **Courbe** — vitesse-duree et records |
 | ![Corps](docs/screenshots/corps.png) **Corps** — sante et lignes de base | ![Comparer](docs/screenshots/compare.png) **Comparer** — deux periodes cote a cote |
-| ![Predictions](docs/screenshots/predictions.png) **Predictions** — modele et temps de course | ![Plan](docs/screenshots/plan.png) **Plan** — trame vers une course datee |
+| ![Predictions](docs/screenshots/predictions.png) **Predictions** — modele, temps de course, courses et calibration | ![Plan](docs/screenshots/plan.png) **Plan** — trame vers une course datee, forme prevue le jour J |
+| ![Foulee](docs/screenshots/foulee.png) **Foulee** — tendance des dynamiques de course | ![Carte](docs/screenshots/carte.png) **Carte** — tous les parcours superposes |
+| ![Segments](docs/screenshots/segments.png) **Segments** — les kilometres habituels et leurs temps | ![Series](docs/screenshots/series.png) **Series** — les seances de series qui reviennent |
+| ![Bilan](docs/screenshots/bilan.png) **Bilan** — la semaine ou le mois face a la periode precedente | |
 
 ## Ce que fait Soleus
 
@@ -29,6 +32,23 @@ montre Garmin.
   forme du jour), taux de montee en charge.
 - **Projection** : date a laquelle un objectif devient atteignable, par
   extrapolation de la vitesse critique.
+- **Type de chaque seance** — footing, sortie longue, seuil, fractionne,
+  recuperation — deduit des tours et de l'allure rapportee a la vitesse
+  critique du moment, pas du nom.
+- **Efficacite aerobie** : distance parcourue par battement sur les sorties
+  en endurance, et sa tendance.
+- **Disponibilite du jour**, score recoupant HRV, FC au repos, sommeil et
+  forme, et son **back-test** contre les sorties qui ont suivi.
+- **Calibration** : chaque record battu confronte a la prediction du modele
+  de la veille.
+- **Courses** : marquees a la main ou par Garmin, lues contre la prediction
+  de la veille, avec la gestion de l'allure (split, depart, derive cardiaque).
+- **Segments** detectes seuls sur les traces GPS, et **series repetees**
+  reconnues sur les tours de la montre, pour suivre la meme seance dans le
+  temps.
+- **Plan suivi** : un plan adopte est confronte semaine par semaine aux
+  seances courues, et la forme du jour de course est prevue en deroulant le
+  modele de Banister sur les charges restantes.
 
 ## Mise en route
 
@@ -217,14 +237,19 @@ projection n'a aucune pente a extrapoler.
 | Page | Contenu |
 | --- | --- |
 | Accueil | jauge de forme, semaine jour par jour, tendance de vitesse critique, signaux, temps de course predits, dernieres seances |
-| Forme | charge et forme sur la periode avec tendances, calendrier de charge, intensite par allure et par frequence, confrontation a Garmin |
-| Seances | totaux de la periode, volume par semaine, liste filtrable par sport ; une ligne ouvre le detail |
-| Seance | trace OpenStreetMap lie aux graphiques, profil et tableau des tours, dynamiques de course |
+| Forme | charge et forme sur la periode avec tendances, calendrier de charge, intensite par allure et par frequence, efficacite aerobie, confrontation a Garmin |
+| Seances | totaux de la periode, volume par semaine, repartition par type de seance, liste filtrable par sport ; une ligne ouvre le detail |
+| Seance | trace OpenStreetMap lie aux graphiques, profil et tableau des tours, dynamiques de course ; place parmi les seances de meme structure ; lecture de la course quand elle est marquee comme telle |
 | Courbe | courbe vitesse-duree, progression de la vitesse critique, records |
-| Corps | schema corporel, mesures de sante situees dans leur normale, sommeil, comparaison |
+| Corps | schema corporel, mesures de sante situees dans leur normale, sommeil, comparaison, back-test du score de disponibilite |
 | Comparer | deux periodes arbitraires, en barres cote a cote |
-| Predictions | modele, echelle des allures d'entrainement, temps predits, objectifs dates |
-| Plan | plan d'entrainement vers une course datee, charge par semaine et par phase |
+| Foulee | tendance de la cadence, de la longueur de foulee, du temps de contact, des oscillation et ratio verticaux |
+| Carte | tous les parcours GPS superposes, les sorties habituelles ressortant par recouvrement |
+| Segments | les kilometres courus le plus souvent dans le meme sens, detectes sur les traces, avec meilleur temps et dernier passage |
+| Series | les seances de series rejouees (8 x 45 s, 6 x 400 m...), l'allure de chaque fois, la tenue des dernieres series |
+| Predictions | modele, echelle des allures d'entrainement, temps predits, objectifs dates, courses, calibration du moteur |
+| Plan | plan d'entrainement vers une course datee, charge par semaine et par phase ; un plan suivi est confronte au realise et la forme du jour J est prevue |
+| Bilan | la semaine ou le mois civil face a la periode precedente : volume, types de seance, records, moteur, sante |
 
 L'accueil ouvre sur un panneau **A regarder** : les signaux derives des
 mesures, et rien d'autre. Un signal dit ce qu'il a vu, pas ce qu'il faut
@@ -245,7 +270,7 @@ Chaque page se compose a l'ouverture : les cartes montent en cascade, les
 courbes se tracent de gauche a droite, barres et anneaux se remplissent. Tout
 est en CSS, joue une seule fois, et coupe quand le systeme demande moins de
 mouvement. Les graphiques sont du SVG genere cote serveur ; le JavaScript se
-limite au survol, a la selection d'une zone et a la carte.
+limite au survol, a la selection d'une zone et aux cartes.
 
 La navigation passe par le dock en bas de l'ecran.
 
@@ -267,6 +292,18 @@ Quand le temps cible est hors de portee, la page l'annonce, chiffre le nombre
 de semaines qu'il faudrait, et construit le plan vers le temps **reellement**
 atteignable : s'entrainer a une allure qu'on ne tiendra pas le jour J est le
 meilleur moyen de rater la course.
+
+Un plan peut etre **suivi** : il est alors fige, puis confronte chaque semaine
+aux seances courues — seances faites, seances du type prescrit, charge
+realisee, footings courus trop vite.
+
+La **forme du jour J** est prevue en deroulant le modele de Banister de l'etat
+du jour jusqu'a la course, sur les charges du plan. Elle se juge en part de la
+charge chronique et non en points absolus : les seuils usuels (+5 a +20)
+supposent des charges chroniques de cinquante a cent, et a dix meme une
+derniere semaine sans courir ne les atteindrait pas. Quand l'affutage ne
+suffit pas, la page chiffre l'allegement des sept derniers jours qui ferait
+arriver frais.
 
 ## Le detail d'une seance
 
