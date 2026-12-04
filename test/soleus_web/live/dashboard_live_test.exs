@@ -122,6 +122,7 @@ defmodule SoleusWeb.DashboardLiveTest do
       assert html =~ "4 sorties en endurance"
       assert html =~ "allure a 150 bpm"
       assert html =~ "Risque de blessure"
+      assert html =~ "Seuil cardiaque"
     end
 
     test "la page courbe mesure la resistance a la fatigue", %{conn: conn} do

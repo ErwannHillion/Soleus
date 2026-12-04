@@ -44,7 +44,7 @@ defmodule SoleusWeb.DashboardLive do
      |> assign(period: 182, sport_filter: "run", selection: nil)
      |> assign(compare: default_compare())
      |> assign(sync: initial_sync_state())
-     |> assign(routes: [], readiness_check: nil, races: [], durability: nil)
+     |> assign(routes: [], readiness_check: nil, races: [], durability: nil, threshold: nil)
      |> load_data()}
   end
 
@@ -150,6 +150,16 @@ defmodule SoleusWeb.DashboardLive do
 
   defp refresh_routes(%{assigns: %{live_action: :body}} = socket) do
     assign(socket, :readiness_check, Signals.readiness_check())
+  end
+
+  defp refresh_routes(%{assigns: %{live_action: :form}} = socket) do
+    sport = socket.assigns.sport_filter || "run"
+
+    assign(socket, :threshold, %{
+      history: Zones.threshold_history(sport),
+      all_time: Zones.threshold_hr(sport),
+      floors: socket.assigns.derived_zones.floors
+    })
   end
 
   defp refresh_routes(%{assigns: %{live_action: :curve}} = socket) do
@@ -947,6 +957,8 @@ defmodule SoleusWeb.DashboardLive do
 
       <.risk_panel risk={@risk} />
 
+      <.threshold_panel :if={@threshold} threshold={@threshold} />
+
       <.efficiency_panel efficiency={@efficiency} />
 
       <.overlay_panel
@@ -1650,7 +1662,7 @@ defmodule SoleusWeb.DashboardLive do
         class="mt-5 grid grid-cols-2 gap-x-5 gap-y-3 border-t border-line pt-4"
       >
         <.metric label="FC max observee" value={"#{@derived.max_hr} bpm"} />
-        <.metric label="FC au seuil mesuree" value={"#{@derived.threshold_hr} bpm"} />
+        <.metric label="FC au seuil (6 mois)" value={"#{@derived.threshold_hr} bpm"} />
         <.metric label="zones derivees" value={Enum.join(@derived.floors, " · ")} />
         <.metric label="zones de la montre" value={garmin_text(@garmin_floors)} />
       </dl>
@@ -1911,6 +1923,81 @@ defmodule SoleusWeb.DashboardLive do
   defp polar_color(share) when share >= 70, do: "var(--color-form)"
   defp polar_color(share) when share >= 55, do: "var(--color-fatigue)"
   defp polar_color(_share), do: "var(--color-alert)"
+
+  attr :threshold, :map, required: true
+
+  # Le seuil n'est pas une constante : il suit la condition, et les zones avec
+  # lui. La courbe montre de combien il a bouge, les deux estimations disent
+  # sur quoi repose le chiffre retenu.
+  defp threshold_panel(assigns) do
+    history = assigns.threshold.history
+    latest = List.last(history)
+
+    assigns =
+      assign(assigns,
+        latest: latest,
+        points: Enum.map(history, &{&1.date, &1.threshold_hr * 1.0}),
+        all_time: elem(assigns.threshold.all_time, 0)
+      )
+
+    ~H"""
+    <section class="card">
+      <.panel_head title="Seuil cardiaque" note="recalcule chaque mois sur six mois" />
+
+      <p :if={is_nil(@latest)} class="px-5 pb-5 text-[11px] leading-relaxed text-faint">
+        Pas encore cinq efforts de quinze minutes ou plus tenus pres de la vitesse
+        critique : le seuil reste estime sur tout l'historique.
+      </p>
+
+      <div :if={@latest} class="grid grid-cols-1 gap-4 px-5 pb-5 xl:grid-cols-12">
+        <div class="grid grid-cols-2 content-start gap-2 xl:col-span-4">
+          <.stat
+            label="FC au seuil"
+            value={"#{@latest.threshold_hr}"}
+            note={"bpm, sur " <> count(@latest.samples, "effort")}
+            tone="signal"
+            signal
+          />
+          <.stat
+            label="sur l'historique"
+            value={if @all_time, do: "#{@all_time}", else: "—"}
+            note="efforts maximaux de 15 a 45 min"
+          />
+          <.stat
+            label="dispersion"
+            value={"#{@latest.low_hr}–#{@latest.high_hr}"}
+            note="bpm, a allure de seuil"
+          />
+          <.stat
+            label="zones derivees"
+            value={"Z4 #{Enum.at(@threshold.floors, 3, "—")}"}
+            note={Enum.join(@threshold.floors, " · ")}
+          />
+        </div>
+
+        <div class="xl:col-span-8">
+          <.daily_chart
+            id="chart-threshold"
+            points={@points}
+            series_label="FC au seuil"
+            unit=" bpm"
+            color="var(--color-accent)"
+            class="w-full"
+          />
+          <p class="mt-2 text-[10px] leading-relaxed text-faint">
+            Quatre-vingtieme centile des frequences des efforts de quinze a
+            quarante-cinq minutes tenus a 93 % au moins de la vitesse critique du
+            moment. Le haut de la distribution, et non la mediane : a la meme
+            allure, ta frequence va du simple au double de l'ecart selon que le
+            coeur a eu le temps de monter ou non. Les zones de la page en
+            decoulent ; l'estimation sur tout l'historique reste affichee pour
+            comparaison.
+          </p>
+        </div>
+      </div>
+    </section>
+    """
+  end
 
   defp garmin_text(nil), do: "—"
   defp garmin_text(floors), do: Enum.join(floors, " · ")

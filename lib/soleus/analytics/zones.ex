@@ -72,6 +72,26 @@ defmodule Soleus.Analytics.Zones do
           source: :measured | :unavailable
         }
 
+  # -- seuil dans le temps --------------------------------------------------------
+
+  # Six mois : une estimation mensuelle sur trois mois ne trouvait souvent
+  # qu'un ou deux efforts proches de la vitesse critique, et sautait de vingt
+  # battements d'un mois a l'autre.
+  @threshold_window_days 180
+  @threshold_step_days 30
+
+  # Un effort de quinze a quarante-cinq minutes tenu a 93 % au moins de la
+  # vitesse critique du moment : c'est un effort de seuil, pas un footing.
+  @near_cs 0.93
+
+  # Quatre-vingtieme centile, et non mediane. Chez cet athlete, la frequence a
+  # allure de vitesse critique va de 125 a 187 selon la seance : inertie
+  # cardiaque, capteur au poignet, seance coupee de pauses. Ce qui manque une
+  # frequence de seuil, ce sont les efforts ou elle n'a pas eu le temps de
+  # monter ; le haut de la distribution est l'effort ou elle l'a eu.
+  @threshold_quantile 0.8
+  @min_threshold_samples 5
+
   @doc """
   Derive les zones a partir des seances enregistrees.
 
@@ -82,7 +102,14 @@ defmodule Soleus.Analytics.Zones do
   @spec derive(String.t()) :: t()
   def derive(sport \\ "run") do
     max_hr = observed_max_hr(sport)
-    {threshold, samples} = threshold_hr(sport)
+
+    # Le seuil recent prime : c'est lui qui suit la condition. A defaut
+    # d'efforts recents assez nombreux, l'estimation sur tout l'historique.
+    {threshold, samples} =
+      case recent_threshold(sport) do
+        %{threshold_hr: hr, samples: n} -> {hr, n}
+        nil -> threshold_hr(sport)
+      end
 
     if is_nil(threshold) do
       %{
@@ -160,6 +187,109 @@ defmodule Soleus.Analytics.Zones do
       n when n < 3 -> {nil, n}
       n -> {Enum.at(heart_rates, div(n, 2)), n}
     end
+  end
+
+  @doc """
+  La frequence au seuil sur les six derniers mois, ou `nil` sous cinq efforts
+  proches de la vitesse critique. Voir `threshold_history/2`.
+  """
+  @spec recent_threshold(String.t(), Date.t()) :: map() | nil
+  def recent_threshold(sport \\ "run", on \\ Date.utc_today()) do
+    sport |> threshold_efforts() |> threshold_on(on)
+  end
+
+  @doc """
+  La frequence au seuil dans le temps, un point tous les trente jours.
+
+  Chaque point est le quatre-vingtieme centile des frequences des efforts de
+  quinze a quarante-cinq minutes tenus pres de la vitesse critique du moment,
+  sur les six mois qui precedent. C'est elle qui recale les zones : un seuil
+  qui monte avec l'entrainement decale toutes les bornes, et des zones figees
+  sur le seuil d'il y a un an compteraient comme dur ce qui est devenu facile.
+  """
+  @spec threshold_history(String.t(), Date.t()) :: [map()]
+  def threshold_history(sport \\ "run", to \\ Date.utc_today()) do
+    efforts = threshold_efforts(sport)
+
+    case efforts do
+      [] ->
+        []
+
+      [first | _] ->
+        first.date
+        |> Date.add(@threshold_window_days)
+        |> Date.range(to, @threshold_step_days)
+        |> Enum.to_list()
+        |> Kernel.++([to])
+        |> Enum.uniq()
+        |> Enum.flat_map(&threshold_point(efforts, &1))
+    end
+  end
+
+  defp threshold_point(efforts, date) do
+    case threshold_on(efforts, date) do
+      nil -> []
+      point -> [Map.put(point, :date, date)]
+    end
+  end
+
+  # Un effort par seance : le plus long des paliers tenus pres de la vitesse
+  # critique, le plus proche d'un test de seuil.
+  defp threshold_efforts(sport) do
+    history = Analytics.cs_history(sport)
+
+    from(e in BestEffort,
+      join: a in Activity,
+      on: a.id == e.activity_id,
+      where: e.kind == "duration" and a.sport == ^sport and not is_nil(e.avg_hr),
+      where: e.duration_s >= 900 and e.duration_s <= 2700,
+      select: %{
+        activity_id: a.id,
+        date: a.local_date,
+        duration_s: e.duration_s,
+        speed_ms: e.speed_ms,
+        avg_hr: e.avg_hr
+      }
+    )
+    |> Repo.all()
+    |> Enum.filter(fn effort ->
+      cs = Analytics.cs_on(history, effort.date)
+      is_number(cs) and effort.speed_ms >= cs * @near_cs
+    end)
+    |> Enum.group_by(& &1.activity_id)
+    |> Enum.map(fn {_id, efforts} -> Enum.max_by(efforts, & &1.duration_s) end)
+    |> Enum.sort_by(& &1.date, Date)
+  end
+
+  defp threshold_on(efforts, on) do
+    from = Date.add(on, -@threshold_window_days)
+
+    efforts
+    |> Enum.filter(&(Date.compare(&1.date, from) == :gt and Date.compare(&1.date, on) != :gt))
+    |> Enum.map(& &1.avg_hr)
+    |> threshold_from()
+  end
+
+  @doc """
+  Le quatre-vingtieme centile d'une liste de frequences, avec sa dispersion,
+  ou `nil` sous cinq valeurs.
+
+      iex> Soleus.Analytics.Zones.threshold_from([140, 150, 170, 180, 184, 186])
+      %{threshold_hr: 184, samples: 6, low_hr: 140, high_hr: 186}
+  """
+  @spec threshold_from([integer()]) :: map() | nil
+  def threshold_from(heart_rates) when length(heart_rates) < @min_threshold_samples, do: nil
+
+  def threshold_from(heart_rates) do
+    sorted = Enum.sort(heart_rates)
+    n = length(sorted)
+
+    %{
+      threshold_hr: Enum.at(sorted, min(round(@threshold_quantile * (n - 1)), n - 1)),
+      samples: n,
+      low_hr: List.first(sorted),
+      high_hr: List.last(sorted)
+    }
   end
 
   @doc """

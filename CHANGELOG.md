@@ -20,6 +20,11 @@ fichier, au format [Keep a Changelog](https://keepachangelog.com/fr/1.0.0/).
 
 ### Added
 
+- Seuil cardiaque suivi dans le temps sur la page Forme : recalculé chaque
+  mois sur les six mois précédents, à partir des efforts de 15 à 45 minutes
+  tenus près de la vitesse critique du moment, avec la dispersion des
+  fréquences à cette allure. Les zones dérivées suivent ce seuil récent ;
+  l'estimation sur tout l'historique reste affichée pour comparaison
 - Résistance à la fatigue sur la page Courbe : meilleurs efforts de 5, 10
   et 20 minutes commencés après la première heure, rapportés aux meilleurs
   efforts frais de la fenêtre. Chaque palier dit si l'effort retenu était

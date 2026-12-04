@@ -681,7 +681,9 @@ defmodule Soleus.Analytics do
     end
   end
 
-  defp cs_history(sport) do
+  @doc "Historique `{date, vitesse critique}` des ajustements, trie."
+  @spec cs_history(String.t()) :: [{Date.t(), float()}]
+  def cs_history(sport) do
     Repo.all(
       from f in ModelFit,
         where: f.sport == ^sport and f.window_days == @fit_window_days and not is_nil(f.cs_ms),
