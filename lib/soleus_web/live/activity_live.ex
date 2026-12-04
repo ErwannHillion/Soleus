@@ -14,7 +14,7 @@ defmodule SoleusWeb.ActivityLive do
   import SoleusWeb.Dock
 
   alias Soleus.Analytics
-  alias Soleus.Analytics.{Decoupling, Load, Pace, Splits}
+  alias Soleus.Analytics.{Decoupling, Heat, Load, Pace, Splits}
   alias Soleus.Training
   alias Soleus.Training.Lap
 
@@ -272,7 +272,9 @@ defmodule SoleusWeb.ActivityLive do
           </section>
         </div>
 
-        <.race_panel :if={@race} race={@race} />
+        <.race_panel :if={@race} race={@race} activity={@activity} />
+
+        <.weather_panel :if={is_number(@activity.weather_temp_c)} activity={@activity} />
 
         <.details_panel activity={@activity} />
 
@@ -717,6 +719,7 @@ defmodule SoleusWeb.ActivityLive do
   end
 
   attr :race, :map, required: true
+  attr :activity, :map, required: true
 
   # Le resultat, ce que le moteur attendait, la gestion de l'allure. Le detail
   # kilometre par kilometre reste plus bas, dans les tours ou les portions.
@@ -735,7 +738,7 @@ defmodule SoleusWeb.ActivityLive do
         <.race_tile
           label="predit la veille"
           value={Pace.format_duration(@race.predicted_s)}
-          note={prediction_note(@race.prediction_gap)}
+          note={prediction_note(@race.prediction_gap) <> heat_note(@race, @activity)}
           tone={gap_tone(@race.prediction_gap)}
         />
         <.race_tile
@@ -765,6 +768,66 @@ defmodule SoleusWeb.ActivityLive do
     """
   end
 
+  attr :activity, :map, required: true
+
+  # Les conditions a mi-seance et ce qu'elles coutent. L'allure equivalente
+  # par temps frais rend comparables une sortie de juillet et une de mars.
+  defp weather_panel(assigns) do
+    activity = assigns.activity
+    penalty = Heat.penalty(activity.weather_temp_c, activity.weather_dew_point_c)
+
+    assigns =
+      assign(assigns,
+        penalty: penalty,
+        index:
+          is_number(activity.weather_dew_point_c) &&
+            Heat.index(activity.weather_temp_c, activity.weather_dew_point_c),
+        cool_speed: activity.avg_speed_ms && Heat.cool_speed(activity.avg_speed_ms, penalty)
+      )
+
+    ~H"""
+    <section class="card">
+      <.panel_head title="Conditions" note="a mi-seance, Open-Meteo" />
+      <div class="grid grid-cols-2 gap-2 px-4 pb-4 md:grid-cols-3 xl:grid-cols-5">
+        <.race_tile label="temperature" value={degrees(@activity.weather_temp_c)} />
+        <.race_tile
+          label="point de rosee"
+          value={degrees(@activity.weather_dew_point_c)}
+          note={
+            @activity.weather_humidity_pct && "humidite #{round(@activity.weather_humidity_pct)} %"
+          }
+        />
+        <.race_tile
+          label="vent"
+          value={
+            if @activity.weather_wind_ms,
+              do: "#{round(@activity.weather_wind_ms * 3.6)} km/h",
+              else: "—"
+          }
+        />
+        <.race_tile
+          label="cout de la chaleur"
+          value={if @penalty, do: signed_percent(@penalty), else: "—"}
+          note={Heat.explain(@penalty, @index)}
+          tone={heat_tone(@penalty)}
+        />
+        <.race_tile
+          label="allure au frais"
+          value={if @cool_speed, do: "#{Pace.format(@cool_speed)}/km", else: "—"}
+          note="la meme seance par temps frais"
+        />
+      </div>
+    </section>
+    """
+  end
+
+  defp degrees(nil), do: "—"
+  defp degrees(value), do: "#{round(value)} °C"
+
+  defp heat_tone(penalty) when is_number(penalty) and penalty >= 0.03, do: "text-alert"
+  defp heat_tone(penalty) when is_number(penalty) and penalty >= 0.01, do: "text-fatigue"
+  defp heat_tone(_penalty), do: "text-text"
+
   attr :label, :string, required: true
   attr :value, :string, required: true
   attr :note, :string, default: nil
@@ -783,6 +846,22 @@ defmodule SoleusWeb.ActivityLive do
   defp prediction_note(nil), do: "aucun modele avant cette date"
   defp prediction_note(gap) when gap >= 0, do: "#{signed_percent(gap)} : plus vite que prevu"
   defp prediction_note(gap), do: "#{signed_percent(gap)} : plus lent que prevu"
+
+  # La prediction suppose un temps frais. Par la chaleur, on rapporte l'ecart
+  # a la prediction ralentie du cout attendu : c'est la part que la chaleur
+  # n'explique pas.
+  defp heat_note(%{predicted_s: predicted, time_s: time}, activity)
+       when is_number(predicted) and is_number(time) and time > 0 do
+    case Heat.penalty(activity.weather_temp_c, activity.weather_dew_point_c) do
+      penalty when is_number(penalty) and penalty > 0 ->
+        "; #{signed_percent((predicted * (1 + penalty) - time) / time)} une fois la chaleur deduite"
+
+      _cool ->
+        ""
+    end
+  end
+
+  defp heat_note(_race, _activity), do: ""
 
   defp best_note(%{record?: true}), do: "record battu"
   defp best_note(%{previous_best_s: nil}), do: "aucun effort comparable avant"

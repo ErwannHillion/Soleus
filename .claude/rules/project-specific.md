@@ -101,6 +101,7 @@ pente à extrapoler. Sans eux il n'existe qu'un ajustement, celui d'aujourd'hui.
 | Export RGPD Garmin | tout l'historique en `.fit` | manuel, une fois |
 | Garmin Personal API | activités, `.fit`, sommeil, HRV | clé expirable, token 24 h sans rafraîchissement, backfill ~30 j, pas de webhook |
 | API Strava | flux 1 Hz, webhook | données retravaillées, ni HRV ni Running Dynamics |
+| Open-Meteo | météo horaire à mi-séance (`Ingest.Weather`) | gratuit, sans clé ; archive publiée avec ~5 j de retard, d'où la prévision pour les séances récentes ; position arrondie à 0,01° |
 
 Stratégie retenue : RGPD pour amorcer, Personal API pour l'incrémental.
 

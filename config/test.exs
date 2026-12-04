@@ -21,6 +21,9 @@ config :soleus, SoleusWeb.Endpoint,
   secret_key_base: "5DtrZD85khnieE1x0KHo7ClSzOop199ygGLq+POq1OGoLir0SSyV7TUYlu2t3pwO",
   server: false
 
+# Open-Meteo est remplace par un bouchon : aucun test ne sort sur le reseau.
+config :soleus, weather_req_options: [plug: {Req.Test, Soleus.Ingest.Weather}, retry: false]
+
 # Oban en mode manuel pendant les tests : les jobs ne partent pas tout seuls,
 # et chaque test declenche ce qu'il veut verifier.
 config :soleus, Oban, testing: :manual

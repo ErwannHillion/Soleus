@@ -58,7 +58,9 @@ mix soleus.import                                   # seances
 mix soleus.enrich <export>/.../*_summarizedActivities.json   # noms, zones, details
 mix soleus.wellness <export>/DI_CONNECT             # sommeil, HRV, stress...
 mix soleus.laps                                     # tours et series, sans reimport
+mix soleus.gear <export>/DI_CONNECT                 # chaussures et seances liees
 mix soleus.rebuild                                  # metriques, charge, modeles
+mix soleus.weather                                  # meteo a mi-seance (Open-Meteo)
 
 # API personnelle
 mix soleus.garmin check     # la cle donne-t-elle un jeton, l'API repond-elle ?

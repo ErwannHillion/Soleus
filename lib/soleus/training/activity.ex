@@ -73,6 +73,14 @@ defmodule Soleus.Training.Activity do
     # d'evenement Garmin. Voir `Soleus.Analytics.Race`.
     field :race, :boolean, default: false
 
+    # Conditions a mi-seance, lues chez Open-Meteo. Voir
+    # `Soleus.Ingest.Weather` et `Soleus.Analytics.Heat`.
+    field :weather_temp_c, :float
+    field :weather_dew_point_c, :float
+    field :weather_humidity_pct, :float
+    field :weather_wind_ms, :float
+    field :weather_fetched_at, :utc_datetime
+
     field :analyzed_at, :utc_datetime
 
     has_one :stream, Soleus.Training.Stream

@@ -122,7 +122,9 @@ unzip -o -d priv/import/fit "$EXPORT"/DI-Connect-Uploaded-Files/UploadedFiles_*.
 mix soleus.import                                                      # seances
 mix soleus.enrich "$EXPORT"/DI-Connect-Fitness/*_summarizedActivities.json   # noms, zones, details
 mix soleus.wellness "$EXPORT"                                          # sante quotidienne
+mix soleus.gear "$EXPORT"                                              # chaussures
 mix soleus.rebuild                                                     # metriques, charge, modeles
+mix soleus.weather                                                     # meteo, via Open-Meteo
 ```
 
 | Tache | Ce qu'elle fait |
@@ -130,7 +132,9 @@ mix soleus.rebuild                                                     # metriqu
 | `soleus.import` | lit chaque `.fit` de `priv/import/fit` (sous-dossiers compris) et cree les seances, leurs series, tours et efforts records |
 | `soleus.enrich` | complete les seances avec le resume de Garmin : nom, zones de frequence, champs absents du `.fit` |
 | `soleus.wellness` | importe le sommeil, la HRV, la frequence au repos, le stress, la reserve d'energie et les lignes de base personnelles |
+| `soleus.gear` | importe les paires suivies dans Connect et les seances qui leur sont liees |
 | `soleus.rebuild` | recalcule tout ce qui se deduit des seances : charge, forme, vitesse critique, predictions |
+| `soleus.weather` | lit chez Open-Meteo la temperature, le point de rosee et le vent a mi-seance (facultatif) |
 
 `soleus.rebuild` n'est pas facultatif : les imports ne calculent aucune
 metrique, et sans lui les pages Forme, Courbe et Predictions restent vides.
@@ -150,6 +154,13 @@ Un export contient surtout des fichiers qui ne sont pas des seances : sur
 8 675 fichiers, 134 sont des activites, le reste etant du suivi quotidien et
 de la HRV nocturne. L'import les ecarte tout seul. Le dossier `priv/import/`
 est ignore par git : les donnees ne quittent pas la machine.
+
+Une seule exception, et elle est facultative : `soleus.weather` envoie a
+[Open-Meteo](https://open-meteo.com) (gratuit, sans cle) la date et la
+position de depart de chaque seance, **arrondie au centieme de degre**,
+environ un kilometre. Assez pour la meteo, pas assez pour retrouver une
+adresse. Apres chaque synchronisation Garmin qui importe une seance, la meme
+lecture se fait d'elle-meme.
 
 `mix soleus.laps` ne sert qu'a une base importee avec une ancienne version de
 Soleus : il relit les tours et les dynamiques de course sans tout reimporter.

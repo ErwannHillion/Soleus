@@ -108,6 +108,33 @@ defmodule SoleusWeb.ActivityLiveTest do
     end
   end
 
+  describe "conditions" do
+    test "affiche la meteo et l'allure equivalente au frais", %{conn: conn} do
+      act =
+        activity(%{
+          weather_temp_c: 27.0,
+          weather_dew_point_c: 19.0,
+          weather_humidity_pct: 62.0,
+          weather_wind_ms: 3.0
+        })
+
+      Training.set_weather(act, %{weather_temp_c: 27.0, weather_dew_point_c: 19.0})
+
+      {:ok, _live, html} = live(conn, ~p"/seance/#{act.id}")
+
+      assert html =~ "Conditions"
+      assert html =~ "27 °C"
+      assert html =~ "Chaleur penalisante"
+      assert html =~ "allure au frais"
+    end
+
+    test "sans meteo, le panneau n'apparait pas", %{conn: conn} do
+      {:ok, _live, html} = live(conn, ~p"/seance/#{activity().id}")
+
+      refute html =~ "point de rosee"
+    end
+  end
+
   describe "chaussures" do
     test "la paire en service est attribuee par date, et se change a la main", %{conn: conn} do
       today = Date.utc_today()

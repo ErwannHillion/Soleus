@@ -20,6 +20,13 @@ fichier, au format [Keep a Changelog](https://keepachangelog.com/fr/1.0.0/).
 
 ### Added
 
+- Météo de chaque séance, lue chez Open-Meteo à mi-séance (`mix soleus.weather`,
+  puis automatiquement après chaque synchronisation) : température, point de
+  rosée, humidité, vent. La page d'une séance donne le coût de la chaleur
+  sur l'allure (règle de Hadley, température + point de rosée) et l'allure
+  équivalente par temps frais ; la lecture d'une course donne l'écart au
+  prédit une fois la chaleur déduite. Seules une date et une position
+  arrondie au kilomètre sortent de la machine
 - Chaussures : import des paires suivies dans Garmin Connect
   (`mix soleus.gear <DI_CONNECT>`), kilométrage de chaque paire face à sa
   durée de vie annoncée sur la page Séances, alerte à 80 %. Une séance sans

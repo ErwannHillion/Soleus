@@ -42,5 +42,14 @@ defmodule Soleus.Config do
   @spec default_sport() :: String.t()
   def default_sport, do: get(:default_sport, "run")
 
+  @doc """
+  Options supplementaires passees a `Req` pour les appels a Open-Meteo.
+
+  Vide en temps normal. Les tests y posent un `plug` `Req.Test` : aucune
+  requete ne part vers le service, et chaque test choisit sa reponse.
+  """
+  @spec weather_req_options() :: keyword()
+  def weather_req_options, do: get(:weather_req_options, [])
+
   defp get(key, default \\ nil), do: Application.get_env(:soleus, key, default)
 end

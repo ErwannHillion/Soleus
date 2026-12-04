@@ -684,6 +684,28 @@ defmodule Soleus.Training do
     %{activity | race: race?}
   end
 
+  @doc """
+  Enregistre les conditions meteo d'une seance, et la date de la demande.
+  Des conditions vides marquent une seance sans position : elle ne sera pas
+  redemandee.
+  """
+  @spec set_weather(Activity.t(), map()) :: :ok
+  def set_weather(%Activity{id: id}, conditions) do
+    fields =
+      conditions
+      |> Map.take([
+        :weather_temp_c,
+        :weather_dew_point_c,
+        :weather_humidity_pct,
+        :weather_wind_ms
+      ])
+      |> Map.put(:weather_fetched_at, now())
+      |> Map.to_list()
+
+    from(a in Activity, where: a.id == ^id) |> Repo.update_all(set: fields)
+    :ok
+  end
+
   @doc "Les courses d'un sport, de la plus recente a la plus ancienne."
   @spec races(String.t()) :: [Activity.t()]
   def races(sport \\ "run") do

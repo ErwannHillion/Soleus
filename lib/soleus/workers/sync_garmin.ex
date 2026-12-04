@@ -34,7 +34,7 @@ defmodule Soleus.Workers.SyncGarmin do
   alias Soleus.Ingest.Garmin.Token
   alias Soleus.Sync
   alias Soleus.Training
-  alias Soleus.Workers.{RebuildLoads, SyncWellness}
+  alias Soleus.Workers.{FetchWeather, RebuildLoads, SyncWellness}
 
   @default_window_days 7
 
@@ -67,6 +67,7 @@ defmodule Soleus.Workers.SyncGarmin do
     if imported > 0 do
       Logger.info("Garmin : #{imported} nouvelle(s) seance(s)")
       %{} |> RebuildLoads.new() |> Oban.insert()
+      %{} |> FetchWeather.new() |> Oban.insert()
     end
 
     # Les donnees de sante suivent dans un job distinct : elles n'ont pas la
