@@ -11,7 +11,7 @@ defmodule Soleus.Coaching do
   import Ecto.Query
 
   alias Soleus.Analytics
-  alias Soleus.Coaching.{Adherence, AdoptedPlan, Plan, Taper}
+  alias Soleus.Coaching.{Adherence, AdoptedPlan, Calendar, Plan, Taper, Today}
   alias Soleus.Repo
   alias Soleus.Training
 
@@ -140,4 +140,52 @@ defmodule Soleus.Coaching do
 
     Taper.project(seed, planned, race_date)
   end
+
+  @doc """
+  La seance du jour, pour un niveau de disponibilite donne. Voir
+  `Soleus.Coaching.Today`.
+
+  Rend une carte a un des cinq etats : `:no_plan` (indication tiree de la
+  disponibilite seule), `:session` (la seance du jour, ajustee), `:rest`
+  (rien de prevu aujourd'hui, avec la prochaine seance), `:race_day` et
+  `:finished`.
+  """
+  @spec today(atom()) :: map()
+  def today(readiness_level) do
+    risk = Analytics.injury_risk(28).summary.zone
+    base = %{readiness: readiness_level, risk: risk}
+
+    case active_plan() do
+      nil ->
+        Map.merge(base, %{state: :no_plan, advice: Today.without_plan(readiness_level, risk)})
+
+      plan ->
+        Map.merge(base, plan_day(plan, readiness_level, risk, Date.utc_today()))
+    end
+  end
+
+  defp plan_day(%AdoptedPlan{race_date: race_date}, _level, _risk, today)
+       when race_date == today,
+       do: %{state: :race_day}
+
+  defp plan_day(%AdoptedPlan{} = plan, level, risk, today) do
+    done = Map.new(adherence(plan).weeks, &{&1.index, &1.done_count})
+
+    case plan |> calendar() |> Calendar.next(today, done) do
+      {:today, entry} ->
+        paces = Plan.training_paces(Analytics.current_fit())
+        %{state: :session, session: Today.adjust(entry, level, risk, paces), plan: plan}
+
+      {:later, entry} ->
+        %{state: :rest, next: entry, plan: plan}
+
+      :none ->
+        %{state: :finished, plan: plan}
+    end
+  end
+
+  @doc "Les seances du plan suivi, datees. Voir `Soleus.Coaching.Calendar`."
+  @spec calendar(AdoptedPlan.t()) :: [Calendar.entry()]
+  def calendar(%AdoptedPlan{weeks: weeks, race_date: race_date}),
+    do: Calendar.entries(weeks, race_date)
 end

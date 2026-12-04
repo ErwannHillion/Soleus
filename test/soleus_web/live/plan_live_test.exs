@@ -126,6 +126,30 @@ defmodule SoleusWeb.PlanLiveTest do
       assert html =~ "taper-chart"
     end
 
+    test "le plan suivi s'exporte en calendrier, et la seance du jour apparait a l'accueil",
+         %{conn: conn} do
+      assert conn |> get(~p"/plan.ics") |> response(404) =~ "Aucun plan"
+
+      {:ok, live, _html} = live(conn, ~p"/plan")
+      html = live |> element("button", "Suivre ce plan") |> render_click()
+      assert html =~ "Exporter (.ics)"
+
+      conn = get(build_conn(), ~p"/plan.ics")
+      body = response(conn, 200)
+
+      assert ["text/calendar" <> _] = get_resp_header(conn, "content-type")
+      assert body =~ "BEGIN:VCALENDAR"
+      assert body =~ "SUMMARY:Course · 10 km"
+      events = body |> String.split("BEGIN:VEVENT") |> length()
+      assert events > 10
+      # Aucune ligne au-dela de 75 octets, saut de ligne compris.
+      assert body |> String.split("\r\n") |> Enum.all?(&(byte_size(&1) <= 75))
+
+      {:ok, _live, home} = live(build_conn(), ~p"/")
+      assert home =~ "Seance du jour"
+      assert home =~ "plan suivi →"
+    end
+
     test "un plan suivi survit au rechargement de la page", %{conn: conn} do
       {:ok, live, _html} = live(conn, ~p"/plan")
       live |> element("button", "Suivre ce plan") |> render_click()

@@ -16,6 +16,8 @@ defmodule SoleusWeb.DashboardLiveTest do
       {:ok, _live, html} = live(conn, ~p"/")
 
       assert html =~ "Disponibilite du jour"
+      assert html =~ "Seance du jour"
+      assert html =~ "construire un plan"
     end
 
     test "la page predictions affiche la calibration du moteur", %{conn: conn} do
@@ -119,6 +121,7 @@ defmodule SoleusWeb.DashboardLiveTest do
       assert html =~ "Efficacite aerobie"
       assert html =~ "4 sorties en endurance"
       assert html =~ "allure a 150 bpm"
+      assert html =~ "Risque de blessure"
     end
 
     test "la page corps confronte le score de disponibilite aux sorties", %{conn: conn} do

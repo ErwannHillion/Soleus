@@ -28,6 +28,7 @@ defmodule SoleusWeb.Router do
     live "/series", SeriesLive, :index
     live "/compare", DashboardLive, :compare
     live "/plan", PlanLive, :index
+    get "/plan.ics", PlanCalendarController, :show
     live "/bilan", ReportLive, :index
     live "/seance/:id", ActivityLive, :show
     live "/predictions", DashboardLive, :predictions

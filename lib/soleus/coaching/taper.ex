@@ -27,6 +27,7 @@ defmodule Soleus.Coaching.Taper do
   """
 
   alias Soleus.Analytics.Load
+  alias Soleus.Coaching.Calendar
 
   # Forme visee le jour J, en part de la charge chronique : un dixieme. Une
   # derniere semaine a moitie de charge, l'affutage du plan, donne environ un
@@ -72,19 +73,10 @@ defmodule Soleus.Coaching.Taper do
     end)
   end
 
-  defp spread([], _days, acc), do: acc
-  defp spread(_loads, [], acc), do: acc
-
   defp spread(loads, days, acc) do
-    n = length(loads)
-    k = length(days)
-
     loads
-    |> Enum.with_index()
-    |> Enum.reduce(acc, fn {load, i}, acc ->
-      day = Enum.at(days, div(i * k, n))
-      Map.update(acc, day, load * 1.0, &(&1 + load))
-    end)
+    |> Calendar.spread(days)
+    |> Enum.reduce(acc, fn {day, load}, acc -> Map.update(acc, day, load * 1.0, &(&1 + load)) end)
   end
 
   @doc """

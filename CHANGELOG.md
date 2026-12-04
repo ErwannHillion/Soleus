@@ -20,6 +20,16 @@ fichier, au format [Keep a Changelog](https://keepachangelog.com/fr/1.0.0/).
 
 ### Added
 
+- Séance du jour en tête de l'accueil : la séance du plan suivi prévue
+  aujourd'hui (ou restée due depuis un jour passé), ajustée à la
+  disponibilité du matin — telle que prévue, raccourcie ou remplacée par un
+  footing — avec la raison en clair. Une charge aiguë en zone à risque
+  abaisse la disponibilité d'un cran. Les allures sont recalculées sur la
+  vitesse critique du jour. Sans plan suivi, une indication tirée de la
+  disponibilité seule
+- Export du plan suivi au format calendrier (.ics) : une séance par jour,
+  sa description et ses allures, plus le jour de course. Les identifiants
+  sont stables, un nouvel export met l'agenda à jour sans doublon
 - Risque de blessure sur la page Forme : rapport charge aiguë / chronique
   calculé par le moteur (moyennes exponentielles, fenêtre 0,8 – 1,3 de
   Gabbett), part des jours au-delà de 1,5 sur la période, monotonie et

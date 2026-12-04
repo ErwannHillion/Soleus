@@ -395,6 +395,30 @@ defmodule Soleus.Coaching.Plan do
   defp paces(_fit), do: %{}
 
   @doc """
+  Allures d'entrainement tirees d'un ajustement du modele : celles que le plan
+  emploie, recalculables a tout moment sur la vitesse critique du jour.
+  """
+  @spec training_paces(map() | nil) :: map()
+  def training_paces(fit), do: paces(fit)
+
+  @doc "Libelle d'un type de seance."
+  @spec kind_label(atom()) :: String.t()
+  def kind_label(kind), do: label(kind)
+
+  @doc "Allure cible d'un type de seance."
+  @spec target_pace(atom(), map(), float() | nil) :: float() | nil
+  def target_pace(kind, paces, race_pace_ms),
+    do: pace_for(kind, paces, %{race_pace_ms: race_pace_ms})
+
+  @doc """
+  Description en clair d'une seance de `duration_s` secondes : la meme que
+  celle du plan, reconstruite avec d'autres allures ou une autre duree.
+  """
+  @spec describe(atom(), integer(), map(), float() | nil, atom()) :: String.t()
+  def describe(kind, duration_s, paces, race_pace_ms, phase),
+    do: structure(kind, duration_s, paces, %{race_pace_ms: race_pace_ms}, phase)
+
+  @doc """
   Premier jour de la semaine `index` d'un plan de `total` semaines.
 
   La derniere semaine se termine le jour de la course, et on remonte de la

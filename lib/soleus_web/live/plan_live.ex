@@ -473,14 +473,19 @@ defmodule SoleusWeb.PlanLive do
             · suivi depuis le {long_date(@adopted.adopted_on)}
           </span>
         </div>
-        <button
-          type="button"
-          phx-click="abandon"
-          data-confirm="Ne plus suivre ce plan ?"
-          class="segment border border-line"
-        >
-          Abandonner
-        </button>
+        <div class="flex items-center gap-2">
+          <a href={~p"/plan.ics"} download class="segment border border-line">
+            <span class="hero-calendar-days h-3.5 w-3.5"></span> Exporter (.ics)
+          </a>
+          <button
+            type="button"
+            phx-click="abandon"
+            data-confirm="Ne plus suivre ce plan ?"
+            class="segment border border-line"
+          >
+            Abandonner
+          </button>
+        </div>
       </div>
 
       <div :if={@adherence.summary} class="grid grid-cols-2 gap-2 px-4 pb-2 md:grid-cols-4">

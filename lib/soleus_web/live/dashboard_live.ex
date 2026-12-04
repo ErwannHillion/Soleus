@@ -19,6 +19,8 @@ defmodule SoleusWeb.DashboardLive do
   alias Soleus.Analytics
   alias Soleus.Analytics.{Decoupling, Load, Pace, Risk}
   alias Soleus.Analytics.Zones
+  alias Soleus.Coaching
+  alias Soleus.Coaching.Plan
   alias Soleus.Config
   alias Soleus.Health
   alias Soleus.Ingest.Garmin.Token
@@ -288,6 +290,7 @@ defmodule SoleusWeb.DashboardLive do
     |> assign(:previous_averages, Health.averages(Date.add(since, -days), since))
     |> assign(:signals, Signals.all(sport))
     |> assign(:readiness, Signals.readiness())
+    |> then(&assign(&1, :today_plan, Coaching.today(&1.assigns.readiness.level)))
     |> assign(:calibration, Analytics.calibration(sport))
     |> assign(:dynamics, Training.dynamics_series(sport, since, until))
     |> assign(:zones, Training.zone_distribution(sport, since, until))
@@ -377,6 +380,7 @@ defmodule SoleusWeb.DashboardLive do
     ~H"""
     <div class="board min-h-full">
       <.readiness_hero readiness={@readiness} />
+      <.today_card today={@today_plan} />
 
       <div class="grid grid-cols-1 gap-3 lg:grid-cols-2 xl:grid-cols-12">
         <.form_hero form={@form} days={@load_days} class="xl:col-span-5" />
@@ -497,6 +501,87 @@ defmodule SoleusWeb.DashboardLive do
     </section>
     """
   end
+
+  # -- accueil : seance du jour -------------------------------------------------
+
+  attr :today, :map, required: true
+
+  # Le plan suivi dit ce qui est prevu, la disponibilite dans quel etat on
+  # est : la carte croise les deux et dit ce qui a change, et pourquoi.
+  defp today_card(assigns) do
+    ~H"""
+    <section class="card px-5 pb-5 pt-4">
+      <div class="flex items-baseline justify-between gap-4">
+        <h2 class="text-sm font-semibold text-text">Seance du jour</h2>
+        <.link navigate={~p"/plan"} class="text-[11px] font-semibold text-signal hover:underline">
+          {if @today.state == :no_plan, do: "construire un plan →", else: "plan suivi →"}
+        </.link>
+      </div>
+
+      <div
+        :if={@today.state == :session}
+        class="mt-3 flex flex-col gap-4 lg:flex-row lg:items-center"
+      >
+        <div class="flex shrink-0 items-baseline gap-3">
+          <span class={["display text-[2.5rem]", today_class(@today.session.status)]}>
+            {@today.session.label}
+          </span>
+          <span class="num text-lg font-semibold text-text">
+            {Pace.format_duration(@today.session.duration_s)}
+          </span>
+          <span :if={@today.session.pace_ms} class="num text-sm text-dim">
+            {Pace.format(@today.session.pace_ms)}/km
+          </span>
+        </div>
+        <div class="min-w-0 flex-1">
+          <p class="text-[13px] leading-relaxed text-text">{@today.session.structure}</p>
+          <p
+            :if={@today.session.reason}
+            class={["mt-1 text-[11px]", today_class(@today.session.status)]}
+          >
+            {@today.session.reason}
+            <span :if={@today.session.status in [:trimmed, :swapped]} class="text-faint">
+              Prevu : {Plan.kind_label(@today.session.planned.kind)}, {Pace.format_duration(
+                @today.session.planned.duration_s
+              )}.
+            </span>
+          </p>
+          <p :if={late?(@today.session.planned)} class="mt-1 text-[11px] text-faint">
+            Prevue {format_date(@today.session.planned.date)}, pas encore courue.
+          </p>
+        </div>
+      </div>
+
+      <p :if={@today.state == :rest} class="mt-3 text-[13px] text-text">
+        Rien de prevu aujourd'hui. Prochaine seance
+        <span class="font-semibold">{format_date(@today.next.date)}</span>
+        : {Plan.kind_label(@today.next.kind)}, {Pace.format_duration(@today.next.duration_s)}.
+      </p>
+
+      <p :if={@today.state == :race_day} class="display mt-3 text-[2rem] text-signal">
+        Jour de course
+      </p>
+
+      <p :if={@today.state == :finished} class="mt-3 text-[13px] text-dim">
+        Toutes les seances du plan sont derriere toi.
+      </p>
+
+      <div :if={@today.state == :no_plan} class="mt-3">
+        <div class="text-lg font-semibold text-text">{@today.advice.title}</div>
+        <p class="mt-1 text-[11px] text-faint">
+          {@today.advice.detail} Avec un plan suivi, la carte ajuste sa seance du jour.
+        </p>
+      </div>
+    </section>
+    """
+  end
+
+  defp today_class(:as_planned), do: "text-signal"
+  defp today_class(:trimmed), do: "text-fatigue"
+  defp today_class(:swapped), do: "text-alert"
+  defp today_class(_status), do: "text-dim"
+
+  defp late?(%{date: date}), do: Date.before?(date, Date.utc_today())
 
   defp readiness_color(:ready), do: "var(--color-form)"
   defp readiness_color(:moderate), do: "var(--color-fatigue)"
