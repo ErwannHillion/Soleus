@@ -20,8 +20,10 @@ defmodule Soleus.Analytics do
     CriticalSpeed,
     DailyLoad,
     Decoupling,
+    Durability,
     Endurance,
     Load,
+    MeanMaximal,
     ModelFit,
     Pace,
     Race,
@@ -31,7 +33,8 @@ defmodule Soleus.Analytics do
     SessionKind,
     Splits,
     Vdot,
-    Workouts
+    Workouts,
+    Zones
   }
 
   alias Soleus.Repo
@@ -202,6 +205,38 @@ defmodule Soleus.Analytics do
       |> Enum.filter(&(Date.compare(&1.date, since) != :lt))
 
     %{days: rows, summary: Risk.summary(rows)}
+  end
+
+  @doc """
+  Resistance a la fatigue sur la fenetre glissante des modeles : les meilleurs
+  efforts commences apres une heure, rapportes aux meilleurs efforts frais.
+  Voir `Soleus.Analytics.Durability`.
+  """
+  @spec durability(String.t(), Date.t()) :: map()
+  def durability(sport \\ "run", on \\ Date.utc_today()) do
+    from = Date.add(on, -@fit_window_days)
+    min_elapsed = Durability.after_s() + Enum.min(Durability.durations())
+
+    late =
+      sport
+      |> Training.activities_between(from, on)
+      |> Enum.filter(&((&1.elapsed_time_s || 0) > min_elapsed))
+      |> Enum.map(fn activity ->
+        efforts =
+          activity.id
+          |> Training.load_series()
+          |> then(&(&1 && MeanMaximal.grid(&1)))
+          |> Durability.late_bests(Durability.after_s(), Durability.durations())
+
+        %{activity: activity, efforts: efforts}
+      end)
+
+    fresh =
+      sport |> Training.best_effort_curve(from, on) |> Map.new(&{&1.duration_s, &1.speed_ms})
+
+    {threshold, _samples} = Zones.threshold_hr(sport)
+
+    Durability.compare(late, fresh, threshold)
   end
 
   @doc "L'etat de forme le plus recent."

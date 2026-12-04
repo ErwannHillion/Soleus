@@ -44,7 +44,7 @@ defmodule SoleusWeb.DashboardLive do
      |> assign(period: 182, sport_filter: "run", selection: nil)
      |> assign(compare: default_compare())
      |> assign(sync: initial_sync_state())
-     |> assign(routes: [], readiness_check: nil, races: [])
+     |> assign(routes: [], readiness_check: nil, races: [], durability: nil)
      |> load_data()}
   end
 
@@ -137,9 +137,10 @@ defmodule SoleusWeb.DashboardLive do
 
   def handle_info(_message, socket), do: {:noreply, socket}
 
-  # Deux vues demandent un calcul lourd qu'on ne fait qu'en arrivant sur leur
-  # page, pas a chaque chargement des autres : la carte decode toutes les
-  # series GPS, le back-test de la disponibilite rejoue tout l'historique.
+  # Quelques vues demandent un calcul lourd qu'on ne fait qu'en arrivant sur
+  # leur page, pas a chaque chargement des autres : la carte decode toutes les
+  # series GPS, le back-test de la disponibilite rejoue tout l'historique, la
+  # resistance a la fatigue relit les sorties de plus d'une heure.
   @impl true
   def handle_params(_params, _uri, socket), do: {:noreply, refresh_routes(socket)}
 
@@ -149,6 +150,10 @@ defmodule SoleusWeb.DashboardLive do
 
   defp refresh_routes(%{assigns: %{live_action: :body}} = socket) do
     assign(socket, :readiness_check, Signals.readiness_check())
+  end
+
+  defp refresh_routes(%{assigns: %{live_action: :curve}} = socket) do
+    assign(socket, :durability, Analytics.durability(socket.assigns.sport_filter || "run"))
   end
 
   defp refresh_routes(%{assigns: %{live_action: :predictions}} = socket) do
@@ -2234,12 +2239,105 @@ defmodule SoleusWeb.DashboardLive do
         </section>
       </div>
 
+      <.durability_panel :if={@durability} durability={@durability} />
+
       <div class="card">
         <.bests_panel bests={@bests} />
       </div>
     </div>
     """
   end
+
+  attr :durability, :map, required: true
+
+  # Ce que la courbe vitesse-duree ne montre pas : la meme courbe, mais apres
+  # une heure de course. Le tableau donne, palier par palier, l'effort tardif
+  # retenu et la seance qui l'a produit, pour qu'on puisse juger s'il etait
+  # couru vite ou en footing.
+  defp durability_panel(assigns) do
+    ~H"""
+    <section class="card">
+      <.panel_head
+        title="Resistance a la fatigue"
+        note={"apres une heure · fenetre #{Analytics.fit_window_days()} jours"}
+      />
+
+      <div class="grid grid-cols-1 gap-4 px-5 pb-5 xl:grid-cols-12">
+        <div class="xl:col-span-4">
+          <div class={["text-lg font-semibold leading-tight", durability_class(@durability.verdict)]}>
+            {elem(@durability.verdict, 1)}
+          </div>
+          <p class="mt-2 text-[11px] leading-relaxed text-faint">
+            Meilleurs efforts commences apres la soixantieme minute, rapportes aux
+            meilleurs efforts frais de meme duree. C'est la durabilite : ce qui
+            reste disponible en fin de semi-marathon. Un effort tardif couru en
+            footing ne dit que l'allure choisie — la mesure est alors un plancher,
+            et la colonne « effort » le signale.
+          </p>
+          <p class="mt-2 text-[11px] text-faint">
+            {count(@durability.runs, "sortie de plus d'une heure", "sorties de plus d'une heure")}
+          </p>
+        </div>
+
+        <div :if={@durability.rows != []} class="overflow-x-auto xl:col-span-8">
+          <table class="w-full num text-sm">
+            <thead>
+              <tr class="label border-b border-line text-left">
+                <th class="px-2 py-2 font-medium">Palier</th>
+                <th class="px-2 py-2 text-right font-medium">Frais</th>
+                <th class="px-2 py-2 text-right font-medium">Apres 1 h</th>
+                <th class="px-2 py-2 font-medium">Tenu</th>
+                <th class="px-2 py-2 font-medium">Effort</th>
+                <th class="px-2 py-2 font-medium">Seance</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr :for={row <- @durability.rows} class="row-hover border-b border-line/40">
+                <td class="px-2 py-2 text-text">{Pace.format_duration(row.duration_s)}</td>
+                <td class="px-2 py-2 text-right text-dim">{Pace.format(row.fresh_speed_ms)}/km</td>
+                <td class="px-2 py-2 text-right text-text">{Pace.format(row.late_speed_ms)}/km</td>
+                <td class="px-2 py-2">
+                  <div class="flex items-center gap-2">
+                    <.hbar
+                      percent={row.ratio * 100}
+                      color={ratio_color(row.ratio)}
+                      class="h-1.5 w-20"
+                    />
+                    <span class="font-semibold" style={"color: #{ratio_color(row.ratio)}"}>
+                      {round(row.ratio * 100)} %
+                    </span>
+                  </div>
+                </td>
+                <td class="px-2 py-2 text-[11px] text-faint">
+                  {sustained_text(row.sustained)}
+                  <span :if={row.avg_hr}>· {row.avg_hr} bpm</span>
+                </td>
+                <td class="px-2 py-2 text-[11px]">
+                  <.link navigate={~p"/seance/#{row.activity.id}"} class="text-dim hover:text-signal">
+                    {format_date(row.activity.local_date)} · {div(row.start_s, 60)}e min
+                  </.link>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+    """
+  end
+
+  defp durability_class({:holds, _}), do: "text-form"
+  defp durability_class({:erodes, _}), do: "text-fatigue"
+  defp durability_class({:drops, _}), do: "text-alert"
+  defp durability_class(_verdict), do: "text-dim"
+
+  defp ratio_color(ratio) when ratio >= 0.95, do: "var(--color-form)"
+  defp ratio_color(ratio) when ratio >= 0.90, do: "var(--color-fatigue)"
+  defp ratio_color(_ratio), do: "var(--color-alert)"
+
+  defp sustained_text(true), do: "soutenu"
+  defp sustained_text(false), do: "endurance"
+  defp sustained_text(nil), do: "—"
 
   defp view_predictions(assigns) do
     ~H"""

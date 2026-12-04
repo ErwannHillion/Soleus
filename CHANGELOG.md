@@ -20,6 +20,10 @@ fichier, au format [Keep a Changelog](https://keepachangelog.com/fr/1.0.0/).
 
 ### Added
 
+- Résistance à la fatigue sur la page Courbe : meilleurs efforts de 5, 10
+  et 20 minutes commencés après la première heure, rapportés aux meilleurs
+  efforts frais de la fenêtre. Chaque palier dit si l'effort retenu était
+  soutenu ou couru en endurance — dans ce cas la mesure n'est qu'un plancher
 - Séance du jour en tête de l'accueil : la séance du plan suivi prévue
   aujourd'hui (ou restée due depuis un jour passé), ajustée à la
   disponibilité du matin — telle que prévue, raccourcie ou remplacée par un

@@ -124,6 +124,13 @@ defmodule SoleusWeb.DashboardLiveTest do
       assert html =~ "Risque de blessure"
     end
 
+    test "la page courbe mesure la resistance a la fatigue", %{conn: conn} do
+      {:ok, _live, html} = live(conn, ~p"/courbe")
+
+      assert html =~ "Resistance a la fatigue"
+      assert html =~ "Aucune sortie de plus d&#39;une heure"
+    end
+
     test "la page corps confronte le score de disponibilite aux sorties", %{conn: conn} do
       {:ok, _live, html} = live(conn, ~p"/corps")
 
