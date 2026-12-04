@@ -49,6 +49,16 @@ montre Garmin.
 - **Plan suivi** : un plan adopte est confronte semaine par semaine aux
   seances courues, et la forme du jour de course est prevue en deroulant le
   modele de Banister sur les charges restantes.
+- **Seance du jour** : la seance du plan suivi ajustee a la disponibilite du
+  matin et au risque de blessure, et le plan exportable en calendrier `.ics`.
+- **Risque de blessure** : rapport charge aigue / chronique du moteur,
+  monotonie et contrainte de Foster, suivis dans le temps.
+- **Seuil cardiaque** recalcule chaque mois sur les efforts tenus pres de la
+  vitesse critique ; les zones derivees le suivent.
+- **Resistance a la fatigue** : les meilleurs efforts commences apres une
+  heure, rapportes aux meilleurs efforts frais.
+- **Meteo** de chaque seance (Open-Meteo) et cout de la chaleur sur l'allure.
+- **Chaussures** : kilometrage de chaque paire face a sa duree de vie.
 
 ## Mise en route
 
@@ -247,11 +257,11 @@ projection n'a aucune pente a extrapoler.
 
 | Page | Contenu |
 | --- | --- |
-| Accueil | jauge de forme, semaine jour par jour, tendance de vitesse critique, signaux, temps de course predits, dernieres seances |
-| Forme | charge et forme sur la periode avec tendances, calendrier de charge, intensite par allure et par frequence, efficacite aerobie, confrontation a Garmin |
-| Seances | totaux de la periode, volume par semaine, repartition par type de seance, liste filtrable par sport ; une ligne ouvre le detail |
-| Seance | trace OpenStreetMap lie aux graphiques, profil et tableau des tours, dynamiques de course ; place parmi les seances de meme structure ; lecture de la course quand elle est marquee comme telle |
-| Courbe | courbe vitesse-duree, progression de la vitesse critique, records |
+| Accueil | disponibilite et seance du jour, jauge de forme, semaine jour par jour, tendance de vitesse critique, signaux, temps de course predits, dernieres seances |
+| Forme | charge et forme sur la periode avec tendances, calendrier de charge, intensite par allure et par frequence, risque de blessure, seuil cardiaque dans le temps, efficacite aerobie, confrontation a Garmin |
+| Seances | totaux de la periode, volume par semaine, repartition par type de seance, kilometrage des chaussures, liste filtrable par sport ; une ligne ouvre le detail |
+| Seance | trace OpenStreetMap lie aux graphiques, profil et tableau des tours, dynamiques de course ; place parmi les seances de meme structure ; lecture de la course quand elle est marquee comme telle ; conditions meteo et cout de la chaleur ; paire portee |
+| Courbe | courbe vitesse-duree, progression de la vitesse critique, resistance a la fatigue apres une heure, records |
 | Corps | schema corporel, mesures de sante situees dans leur normale, sommeil, comparaison, back-test du score de disponibilite |
 | Comparer | deux periodes arbitraires, en barres cote a cote |
 | Foulee | tendance de la cadence, de la longueur de foulee, du temps de contact, des oscillation et ratio verticaux |
@@ -259,8 +269,8 @@ projection n'a aucune pente a extrapoler.
 | Segments | les kilometres courus le plus souvent dans le meme sens, detectes sur les traces, avec meilleur temps et dernier passage |
 | Series | les seances de series rejouees (8 x 45 s, 6 x 400 m...), l'allure de chaque fois, la tenue des dernieres series |
 | Predictions | modele, echelle des allures d'entrainement, temps predits, objectifs dates, courses, calibration du moteur |
-| Plan | plan d'entrainement vers une course datee, charge par semaine et par phase ; un plan suivi est confronte au realise et la forme du jour J est prevue |
-| Bilan | la semaine ou le mois civil face a la periode precedente : volume, types de seance, records, moteur, sante |
+| Plan | plan d'entrainement vers une course datee, charge par semaine et par phase ; un plan suivi est confronte au realise, la forme du jour J est prevue, et le plan s'exporte en `.ics` |
+| Bilan | la semaine, le mois civil ou l'annee face a la periode precedente : volume, types de seance, records, moteur, sante |
 
 L'accueil ouvre sur un panneau **A regarder** : les signaux derives des
 mesures, et rien d'autre. Un signal dit ce qu'il a vu, pas ce qu'il faut
