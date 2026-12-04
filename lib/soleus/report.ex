@@ -1,10 +1,11 @@
 defmodule Soleus.Report do
   @moduledoc """
-  Le bilan d'une semaine ou d'un mois : ce qui a ete fait, ce qui a change.
+  Le bilan d'une semaine, d'un mois ou d'une annee : ce qui a ete fait, ce
+  qui a change.
 
   Chaque page du tableau de bord repond a une question sur une periode
   glissante. Le bilan prend le decoupage du calendrier — la semaine du lundi
-  au dimanche, le mois civil — parce que c'est celui dans lequel on se
+  au dimanche, le mois civil, l'annee — parce que c'est celui dans lequel on se
   raconte son entrainement, et met chaque chiffre en regard de la periode
   precedente de meme longueur.
 
@@ -16,7 +17,7 @@ defmodule Soleus.Report do
   alias Soleus.Health
   alias Soleus.Training
 
-  @type scope :: :week | :month
+  @type scope :: :week | :month | :year
 
   @doc """
   Bornes de la periode qui contient `anchor`, premier et dernier jour inclus.
@@ -25,6 +26,8 @@ defmodule Soleus.Report do
       {~D[2026-11-23], ~D[2026-11-29]}
       iex> Soleus.Report.bounds(:month, ~D[2026-02-10])
       {~D[2026-02-01], ~D[2026-02-28]}
+      iex> Soleus.Report.bounds(:year, ~D[2026-02-10])
+      {~D[2026-01-01], ~D[2026-12-31]}
   """
   @spec bounds(scope(), Date.t()) :: {Date.t(), Date.t()}
   def bounds(:week, anchor) do
@@ -33,6 +36,7 @@ defmodule Soleus.Report do
   end
 
   def bounds(:month, anchor), do: {Date.beginning_of_month(anchor), Date.end_of_month(anchor)}
+  def bounds(:year, anchor), do: {Date.new!(anchor.year, 1, 1), Date.new!(anchor.year, 12, 31)}
 
   @doc """
   Une date de la periode voisine, `step` valant -1 ou 1.
@@ -47,6 +51,7 @@ defmodule Soleus.Report do
     do: anchor |> Date.beginning_of_month() |> Date.add(-1) |> Date.beginning_of_month()
 
   def shift(:month, anchor, 1), do: anchor |> Date.end_of_month() |> Date.add(1)
+  def shift(:year, anchor, step), do: Date.new!(anchor.year + step, 1, 1)
 
   defp bounds_start(anchor, scope), do: scope |> bounds(anchor) |> elem(0)
 
@@ -80,8 +85,22 @@ defmodule Soleus.Report do
       },
       form: Analytics.training_totals(from, to),
       health: Health.averages(from, to),
-      previous_health: Health.averages(prev_from, prev_to)
+      previous_health: Health.averages(prev_from, prev_to),
+      months: if(scope == :year, do: months(activities, from.year), else: [])
     }
+  end
+
+  @doc """
+  Les douze mois d'une annee, avec leurs totaux. Un mois sans seance reste
+  dans la liste : un creux dans l'annee doit se voir comme un creux.
+  """
+  @spec months([map()], integer()) :: [map()]
+  def months(activities, year) do
+    by_month = Enum.group_by(activities, & &1.local_date.month)
+
+    for month <- 1..12 do
+      Map.put(totals(Map.get(by_month, month, [])), :month, Date.new!(year, month, 1))
+    end
   end
 
   @doc false

@@ -46,6 +46,25 @@ defmodule SoleusWeb.ReportLiveTest do
     refute html =~ "Sortie du 15"
   end
 
+  test "le bilan d'une annee se lit mois par mois", %{conn: conn} do
+    insert_run(~D[2025-03-10], 40)
+    insert_run(~D[2025-03-17], 45)
+    insert_run(~D[2025-09-02], 60)
+    insert_run(~D[2024-06-01], 30)
+
+    {:ok, live, html} = live(conn, ~p"/bilan?vue=annee&date=2025-05-01")
+
+    assert html =~ "2025"
+    assert html =~ "Mois par mois"
+    assert html =~ "annee complete"
+    assert html =~ "Mars"
+    assert html =~ "Sortie du 2"
+    refute html =~ "Sortie du 1<"
+
+    html = live |> element("a[aria-label='periode precedente']") |> render_click()
+    assert html =~ "2024"
+  end
+
   test "la fleche precedente mene a la semaine d'avant", %{conn: conn} do
     {:ok, live, _html} = live(conn, ~p"/bilan?vue=semaine&date=2026-11-26")
 

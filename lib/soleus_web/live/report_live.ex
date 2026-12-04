@@ -1,6 +1,6 @@
 defmodule SoleusWeb.ReportLive do
   @moduledoc """
-  Bilan d'une semaine ou d'un mois.
+  Bilan d'une semaine, d'un mois ou d'une annee.
 
   La periode vit dans l'URL (`?vue=mois&date=2026-11-01`) : un bilan se
   partage, se met en favori et se retrouve avec le bouton precedent du
@@ -11,6 +11,7 @@ defmodule SoleusWeb.ReportLive do
 
   import SoleusWeb.Dock
   import SoleusWeb.Kinds
+  import SoleusWeb.Viz, only: [bars: 1]
 
   alias Soleus.Analytics.Pace
   alias Soleus.Report
@@ -36,6 +37,7 @@ defmodule SoleusWeb.ReportLive do
   end
 
   defp parse_scope("mois"), do: :month
+  defp parse_scope("annee"), do: :year
   defp parse_scope(_week), do: :week
 
   defp parse_date(raw) when is_binary(raw) do
@@ -67,7 +69,7 @@ defmodule SoleusWeb.ReportLive do
         </div>
         <div class="flex items-center gap-1">
           <.link
-            :for={{label, scope} <- [{"Semaine", :week}, {"Mois", :month}]}
+            :for={{label, scope} <- [{"Semaine", :week}, {"Mois", :month}, {"Annee", :year}]}
             patch={report_path(scope, @anchor)}
             class={["segment", @scope == scope && "segment-active"]}
           >
@@ -128,6 +130,8 @@ defmodule SoleusWeb.ReportLive do
             format={:count}
           />
         </div>
+
+        <.year_panel :if={@report.scope == :year} months={@report.months} />
 
         <div class="grid grid-cols-1 gap-3 xl:grid-cols-12">
           <section class="card xl:col-span-5">
@@ -297,13 +301,70 @@ defmodule SoleusWeb.ReportLive do
     """
   end
 
+  attr :months, :list, required: true
+
+  # L'annee se lit mois par mois : le volume en colonnes, et les trois
+  # chiffres qui racontent la regularite — le mois le plus fort, le plus
+  # creux, et combien de mois ont vraiment compte.
+  defp year_panel(assigns) do
+    ran = Enum.filter(assigns.months, &(&1.count > 0))
+
+    assigns =
+      assign(assigns,
+        bars:
+          Enum.map(assigns.months, fn month ->
+            %{
+              value: month.distance_m / 1000,
+              label: Enum.at(@months_short, month.month.month - 1),
+              title: "#{decimal(month.distance_m / 1000, 1)} km · #{month.count} seances"
+            }
+          end),
+        best: Enum.max_by(ran, & &1.distance_m, fn -> nil end),
+        lowest: Enum.min_by(ran, & &1.distance_m, fn -> nil end),
+        active: Enum.count(ran, &(&1.count >= 4))
+      )
+
+    ~H"""
+    <section class="card">
+      <.head title="Mois par mois" note="distance" />
+      <div class="grid grid-cols-1 gap-4 px-5 pb-5 xl:grid-cols-12">
+        <div class="xl:col-span-8">
+          <.bars bars={@bars} height="h-36" />
+        </div>
+        <dl class="grid grid-cols-3 content-start gap-2 xl:col-span-4 xl:grid-cols-1">
+          <.fact
+            label="mois le plus fort"
+            value={if @best, do: month_name(@best.month), else: "—"}
+            note={@best && "#{decimal(@best.distance_m / 1000, 0)} km, #{@best.count} seances"}
+          />
+          <.fact
+            label="mois le plus creux"
+            value={if @lowest, do: month_name(@lowest.month), else: "—"}
+            note={@lowest && "#{decimal(@lowest.distance_m / 1000, 0)} km, sur les mois courus"}
+          />
+          <.fact
+            label="mois reguliers"
+            value={"#{@active} / 12"}
+            note="au moins une seance par semaine"
+          />
+        </dl>
+      </div>
+    </section>
+    """
+  end
+
+  defp month_name(date), do: String.capitalize(Enum.at(@months, date.month - 1))
+
   # -- mise en forme -------------------------------------------------------------
 
   defp report_path(:week, anchor), do: ~p"/bilan?vue=semaine&date=#{Date.to_iso8601(anchor)}"
   defp report_path(:month, anchor), do: ~p"/bilan?vue=mois&date=#{Date.to_iso8601(anchor)}"
+  defp report_path(:year, anchor), do: ~p"/bilan?vue=annee&date=#{Date.to_iso8601(anchor)}"
 
   defp period_title(%{scope: :month, from: from}),
     do: "#{String.capitalize(Enum.at(@months, from.month - 1))} #{from.year}"
+
+  defp period_title(%{scope: :year, from: from}), do: "#{from.year}"
 
   defp period_title(%{scope: :week, from: from, to: to}),
     do: "#{short(from)} – #{short(to)}"
@@ -312,6 +373,7 @@ defmodule SoleusWeb.ReportLive do
   defp period_note(%{current?: true}), do: "en cours, comparee a la precedente entiere"
   defp period_note(%{scope: :week, from: from}), do: "semaine #{week_number(from)}, #{from.year}"
   defp period_note(%{scope: :month}), do: "mois complet"
+  defp period_note(%{scope: :year}), do: "annee complete"
 
   defp week_number(date) do
     {_year, week} = :calendar.iso_week_number(Date.to_erl(date))

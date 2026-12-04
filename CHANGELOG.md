@@ -20,6 +20,9 @@ fichier, au format [Keep a Changelog](https://keepachangelog.com/fr/1.0.0/).
 
 ### Added
 
+- Bilan annuel : la page Bilan passe à l'année, comparée à la précédente,
+  avec la distance mois par mois, le mois le plus fort, le plus creux et le
+  nombre de mois réguliers, en plus des records, du moteur et de la santé
 - Seuil cardiaque suivi dans le temps sur la page Forme : recalculé chaque
   mois sur les six mois précédents, à partir des efforts de 15 à 45 minutes
   tenus près de la vitesse critique du moment, avec la dispersion des
