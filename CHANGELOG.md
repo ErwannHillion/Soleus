@@ -20,6 +20,12 @@ fichier, au format [Keep a Changelog](https://keepachangelog.com/fr/1.0.0/).
 
 ### Added
 
+- Chaussures : import des paires suivies dans Garmin Connect
+  (`mix soleus.gear <DI_CONNECT>`), kilométrage de chaque paire face à sa
+  durée de vie annoncée sur la page Séances, alerte à 80 %. Une séance sans
+  lien Garmin est attribuée par date à la seule paire en service ce jour-là,
+  et le panneau le dit. La paire d'une séance se choisit sur sa page ; un
+  choix manuel n'est jamais écrasé par un import
 - Bilan annuel : la page Bilan passe à l'année, comparée à la précédente,
   avec la distance mois par mois, le mois le plus fort, le plus creux et le
   nombre de mois réguliers, en plus des records, du moteur et de la santé

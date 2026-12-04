@@ -108,6 +108,40 @@ defmodule SoleusWeb.ActivityLiveTest do
     end
   end
 
+  describe "chaussures" do
+    test "la paire en service est attribuee par date, et se change a la main", %{conn: conn} do
+      today = Date.utc_today()
+
+      {:ok, first} =
+        Training.upsert_gear(%{
+          external_id: "1",
+          name: "Kiprun",
+          started_on: Date.add(today, -30),
+          retired_on: Date.add(today, -1)
+        })
+
+      {:ok, second} =
+        Training.upsert_gear(%{external_id: "2", name: "Endorphin", started_on: today})
+
+      act = activity() |> with_series()
+
+      {:ok, live, html} = live(conn, ~p"/seance/#{act.id}")
+      assert html =~ "paire (par date)"
+
+      html = live |> form("form[phx-change=set_gear]", %{gear: first.id}) |> render_change()
+
+      refute html =~ "paire (par date)"
+      assert %{gear: %{id: id}, how: :linked} = Training.gear_of(act)
+      assert id == first.id
+      refute id == second.id
+
+      {:ok, _live, sessions} = live(conn, ~p"/seances")
+      assert sessions =~ "Chaussures"
+      assert sessions =~ "Kiprun"
+      assert sessions =~ "Endorphin"
+    end
+  end
+
   describe "course" do
     test "marquer une seance comme course affiche sa lecture, et la marque se retire", %{
       conn: conn

@@ -44,7 +44,14 @@ defmodule SoleusWeb.DashboardLive do
      |> assign(period: 182, sport_filter: "run", selection: nil)
      |> assign(compare: default_compare())
      |> assign(sync: initial_sync_state())
-     |> assign(routes: [], readiness_check: nil, races: [], durability: nil, threshold: nil)
+     |> assign(
+       routes: [],
+       readiness_check: nil,
+       races: [],
+       durability: nil,
+       threshold: nil,
+       gear: []
+     )
      |> load_data()}
   end
 
@@ -160,6 +167,10 @@ defmodule SoleusWeb.DashboardLive do
       all_time: Zones.threshold_hr(sport),
       floors: socket.assigns.derived_zones.floors
     })
+  end
+
+  defp refresh_routes(%{assigns: %{live_action: :sessions}} = socket) do
+    assign(socket, :gear, Training.gear_usage())
   end
 
   defp refresh_routes(%{assigns: %{live_action: :curve}} = socket) do
@@ -989,10 +1000,71 @@ defmodule SoleusWeb.DashboardLive do
           </div>
         </section>
       </div>
+      <.gear_panel usage={@gear} />
       <.session_list activities={@sessions} kinds={@kinds} />
     </div>
     """
   end
+
+  attr :usage, :list, required: true
+
+  # Le kilometrage de chaque paire, face a la duree de vie annoncee dans
+  # Connect. La part attribuee par date est dite a part : c'est une deduction,
+  # pas un releve.
+  defp gear_panel(assigns) do
+    ~H"""
+    <section class="card">
+      <.panel_head title="Chaussures" note="kilometrage depuis la mise en service" />
+
+      <p :if={@usage == []} class="max-w-prose px-5 pb-5 text-[11px] leading-relaxed text-faint">
+        Aucune paire connue. Elles s'importent depuis l'export Garmin avec <span class="num text-dim">mix soleus.gear &lt;dossier DI_CONNECT&gt;</span>.
+      </p>
+
+      <div :if={@usage != []} class="grid grid-cols-1 gap-2 px-4 pb-4 md:grid-cols-2 xl:grid-cols-3">
+        <div :for={item <- @usage} class="tile px-4 py-3.5">
+          <div class="flex items-baseline justify-between gap-2">
+            <span class="truncate text-[13px] font-semibold text-text">{item.gear.name}</span>
+            <span class="text-[10px] font-semibold uppercase text-faint">
+              {if item.gear.status == "retired", do: "retiree", else: "en service"}
+            </span>
+          </div>
+          <div class="mt-2 flex items-baseline gap-2">
+            <span class={["display text-[2rem]", wear_class(item.share)]}>
+              {number(item.distance_m / 1000, 0)}
+            </span>
+            <span class="text-xs font-medium text-faint">
+              km{if item.gear.max_m, do: " / #{number(item.gear.max_m / 1000, 0)}"}
+            </span>
+          </div>
+          <.hbar
+            :if={item.share}
+            percent={min(item.share * 100, 100)}
+            color={wear_color(item.share)}
+            class="mt-2 h-1.5"
+          />
+          <p class="mt-2 text-[10px] leading-relaxed text-faint">
+            {count(item.count, "seance")}
+            <span :if={item.dated > 0}>
+              · {item.dated} attribuee{if item.dated > 1, do: "s"} par date
+            </span>
+            <span :if={item.gear.started_on}>· depuis le {format_date(item.gear.started_on)}</span>
+            <span :if={item.share && item.share >= 0.8} class="text-fatigue">
+              · a remplacer bientot
+            </span>
+          </p>
+        </div>
+      </div>
+    </section>
+    """
+  end
+
+  defp wear_class(share) when is_number(share) and share >= 1.0, do: "text-alert"
+  defp wear_class(share) when is_number(share) and share >= 0.8, do: "text-fatigue"
+  defp wear_class(_share), do: "text-text"
+
+  defp wear_color(share) when share >= 1.0, do: "var(--color-alert)"
+  defp wear_color(share) when share >= 0.8, do: "var(--color-fatigue)"
+  defp wear_color(_share), do: "var(--color-signal)"
 
   attr :activities, :list, required: true
 

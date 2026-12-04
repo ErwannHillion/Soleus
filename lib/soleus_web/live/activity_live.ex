@@ -31,6 +31,7 @@ defmodule SoleusWeb.ActivityLive do
      |> assign(:workout, Analytics.workout_of(activity))
      |> assign(:splits, splits)
      |> assign_race(splits)
+     |> assign_gear()
      |> assign(:track, Splits.coordinates(series))
      |> assign(:charts, charts(series))
      |> assign(:page_title, activity.name || "Seance")}
@@ -44,7 +45,27 @@ defmodule SoleusWeb.ActivityLive do
     assign(socket, :race, race)
   end
 
+  # Seules les courses a pied portent une paire : le velo ou la natation n'en
+  # ont pas, et le selecteur n'y apparait pas.
+  defp assign_gear(%{assigns: %{activity: %{sport: "run"} = activity}} = socket) do
+    socket
+    |> assign(:gear_list, Enum.filter(Training.list_gear(), &(&1.kind == "shoes")))
+    |> assign(:gear, Training.gear_of(activity))
+  end
+
+  defp assign_gear(socket), do: assign(socket, gear_list: [], gear: nil)
+
   @impl true
+  def handle_event("set_gear", %{"gear" => raw}, socket) do
+    with {gear_id, ""} <- Integer.parse(raw),
+         true <- Enum.any?(socket.assigns.gear_list, &(&1.id == gear_id)) do
+      Training.link_gear(socket.assigns.activity.id, gear_id, "manual")
+      {:noreply, assign_gear(socket)}
+    else
+      _unknown -> {:noreply, socket}
+    end
+  end
+
   def handle_event("toggle_race", _params, socket) do
     activity = Training.set_race(socket.assigns.activity, not socket.assigns.activity.race)
 
@@ -159,6 +180,30 @@ defmodule SoleusWeb.ActivityLive do
           </div>
         </div>
         <div class="flex items-center gap-2">
+          <form
+            :if={@gear_list != []}
+            id="gear-form"
+            phx-change="set_gear"
+            class="flex items-center gap-1.5"
+          >
+            <label for="gear-select" class="text-[10px] font-semibold uppercase text-faint">
+              {if @gear && @gear.how == :dated, do: "paire (par date)", else: "paire"}
+            </label>
+            <select
+              id="gear-select"
+              name="gear"
+              class="segment border border-line bg-panel pr-7 text-[12px] text-text"
+            >
+              <option :if={is_nil(@gear)} value="" selected>—</option>
+              <option
+                :for={item <- @gear_list}
+                value={item.id}
+                selected={@gear && @gear.gear.id == item.id}
+              >
+                {item.name}
+              </option>
+            </select>
+          </form>
           <button
             type="button"
             phx-click="toggle_race"

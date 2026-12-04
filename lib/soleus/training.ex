@@ -13,7 +13,17 @@ defmodule Soleus.Training do
   alias Soleus.Analytics.MeanMaximal
   alias Soleus.Ingest.Fit
   alias Soleus.Repo
-  alias Soleus.Training.{Activity, Athlete, BestEffort, Lap, Stream}
+
+  alias Soleus.Training.{
+    Activity,
+    ActivityGear,
+    Athlete,
+    BestEffort,
+    Gear,
+    GearUsage,
+    Lap,
+    Stream
+  }
 
   # -- ingestion --------------------------------------------------------------
 
@@ -680,6 +690,103 @@ defmodule Soleus.Training do
     from(a in Activity, where: a.race and a.sport == ^sport, order_by: [desc: a.started_at])
     |> Repo.all()
   end
+
+  # -- equipement -------------------------------------------------------------
+
+  @doc "Toutes les paires connues."
+  @spec list_gear() :: [Gear.t()]
+  def list_gear do
+    Repo.all(from g in Gear, order_by: [asc: g.status, desc: g.started_on, asc: g.name])
+  end
+
+  @doc """
+  Enregistre une paire importee. Idempotent sur l'identifiant Garmin :
+  reimporter l'export met a jour le nom, l'etat et la duree de vie.
+  """
+  @spec upsert_gear(map()) :: {:ok, Gear.t()} | {:error, Ecto.Changeset.t()}
+  def upsert_gear(attrs) do
+    %Gear{}
+    |> Gear.changeset(attrs)
+    |> Repo.insert(
+      on_conflict:
+        {:replace, [:name, :kind, :status, :started_on, :retired_on, :max_m, :updated_at]},
+      conflict_target: {:unsafe_fragment, "(external_id) WHERE external_id IS NOT NULL"},
+      returning: true
+    )
+  end
+
+  @doc """
+  Lie une seance a une paire. Un lien pose a la main remplace tout lien
+  existant ; un lien importe de Garmin ne remplace jamais un choix manuel.
+  """
+  @spec link_gear(integer(), integer(), String.t()) :: :ok
+  def link_gear(activity_id, gear_id, source) do
+    on_conflict =
+      if source == "manual" do
+        {:replace, [:gear_id, :source, :updated_at]}
+      else
+        from(l in ActivityGear,
+          where: l.source != "manual",
+          update: [set: [gear_id: ^gear_id, updated_at: ^now()]]
+        )
+      end
+
+    %ActivityGear{}
+    |> ActivityGear.changeset(%{activity_id: activity_id, gear_id: gear_id, source: source})
+    # Un lien manuel deja pose fait echouer la condition de mise a jour : la
+    # ligne n'est pas touchee, ce qui est voulu, et non une erreur.
+    |> Repo.insert!(on_conflict: on_conflict, conflict_target: :activity_id, allow_stale: true)
+
+    :ok
+  end
+
+  @doc "Retire le lien entre une seance et sa paire."
+  @spec unlink_gear(integer()) :: :ok
+  def unlink_gear(activity_id) do
+    from(l in ActivityGear, where: l.activity_id == ^activity_id) |> Repo.delete_all()
+    :ok
+  end
+
+  @doc """
+  Kilometrage de chaque paire, liens explicites et attribution par date
+  separes. Voir `Soleus.Training.GearUsage`.
+  """
+  @spec gear_usage(String.t()) :: [map()]
+  def gear_usage(sport \\ "run") do
+    {gear, runs, attribution} = gear_attribution(sport)
+    GearUsage.usage(gear, runs, attribution)
+  end
+
+  @doc "La paire d'une seance, et d'ou vient l'attribution, ou `nil`."
+  @spec gear_of(Activity.t()) :: %{gear: Gear.t(), how: GearUsage.how()} | nil
+  def gear_of(%Activity{id: id, local_date: date, sport: sport}) do
+    gear = list_gear()
+
+    links =
+      Map.new(
+        Repo.all(
+          from l in ActivityGear, where: l.activity_id == ^id, select: {l.activity_id, l.gear_id}
+        )
+      )
+
+    with true <- sport == "run",
+         {gear_id, how} <-
+           Map.get(GearUsage.attribute(gear, [%{id: id, local_date: date}], links), id) do
+      %{gear: Enum.find(gear, &(&1.id == gear_id)), how: how}
+    else
+      _none -> nil
+    end
+  end
+
+  defp gear_attribution(sport) do
+    gear = list_gear()
+    runs = Repo.all(from a in Activity, where: a.sport == ^sport, order_by: [asc: a.started_at])
+    links = Map.new(Repo.all(from l in ActivityGear, select: {l.activity_id, l.gear_id}))
+
+    {gear, runs, GearUsage.attribute(gear, runs, links)}
+  end
+
+  defp now, do: DateTime.utc_now() |> DateTime.truncate(:second)
 
   defp maybe_sport(query, nil), do: query
   defp maybe_sport(query, sport), do: where(query, [a], a.sport == ^sport)
