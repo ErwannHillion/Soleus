@@ -20,6 +20,11 @@ fichier, au format [Keep a Changelog](https://keepachangelog.com/fr/1.0.0/).
 
 ### Added
 
+- Risque de blessure sur la page Forme : rapport charge aiguë / chronique
+  calculé par le moteur (moyennes exponentielles, fenêtre 0,8 – 1,3 de
+  Gabbett), part des jours au-delà de 1,5 sur la période, monotonie et
+  contrainte de Foster. Le signal « charge aiguë élevée » lit désormais ce
+  rapport et non celui de Garmin, souvent absent et sur une autre échelle
 - Courses : une séance se marque comme course depuis sa page, ou dans Garmin
   Connect avant l'import. Sa lecture donne le temps, la prédiction du modèle
   de la veille, le meilleur temps antérieur sur la distance, le split, le

@@ -17,7 +17,7 @@ defmodule SoleusWeb.DashboardLive do
 
   alias Phoenix.LiveView.JS
   alias Soleus.Analytics
-  alias Soleus.Analytics.{Decoupling, Load, Pace}
+  alias Soleus.Analytics.{Decoupling, Load, Pace, Risk}
   alias Soleus.Analytics.Zones
   alias Soleus.Config
   alias Soleus.Health
@@ -296,6 +296,7 @@ defmodule SoleusWeb.DashboardLive do
     |> assign(:pace_bands, Zones.pace_distribution(since, until, sport))
     |> assign(:cardiac_lag, Zones.cardiac_lag(sport))
     |> assign(:efficiency, Analytics.aerobic_efficiency(sport, since, until))
+    |> assign(:risk, Analytics.injury_risk(max(Date.diff(today, since), 28)))
     |> then(fn socket ->
       sessions =
         Training.list_activities(sport: socket.assigns.sport_filter, since: since, limit: 200)
@@ -853,6 +854,8 @@ defmodule SoleusWeb.DashboardLive do
           />
         </section>
       </div>
+
+      <.risk_panel risk={@risk} />
 
       <.efficiency_panel efficiency={@efficiency} />
 
@@ -1652,6 +1655,90 @@ defmodule SoleusWeb.DashboardLive do
     </section>
     """
   end
+
+  attr :risk, :map, required: true
+
+  # Le rapport aigu sur chronique se lit dans le temps : une valeur isolee dit
+  # ou l'on est, la courbe dit si les pics reviennent a chaque reprise.
+  defp risk_panel(assigns) do
+    summary = assigns.risk.summary
+    today = summary.today
+
+    assigns =
+      assign(assigns,
+        summary: summary,
+        today: today,
+        points: for(day <- assigns.risk.days, is_number(day.acwr), do: {day.date, day.acwr})
+      )
+
+    ~H"""
+    <section class="card">
+      <.panel_head title="Risque de blessure" note="rapport aigu / chronique, monotonie" />
+
+      <p :if={length(@points) < 2} class="px-5 pb-5 text-[11px] leading-relaxed text-faint">
+        Pas encore assez de charge pour situer la semaine par rapport a l'habitude.
+      </p>
+
+      <div :if={length(@points) >= 2} class="grid grid-cols-1 gap-4 px-5 pb-5 xl:grid-cols-12">
+        <div class="grid grid-cols-2 content-start gap-2 xl:col-span-4">
+          <.stat
+            label="aigu / chronique"
+            value={ratio_text(@today && @today.acwr)}
+            note={Risk.explain(@summary.zone)}
+            tone={risk_tone(@summary.zone)}
+            signal
+          />
+          <.stat
+            label="jours a risque"
+            value={share_text(@summary.danger_share)}
+            note="au-dessus de 1,5 sur la periode"
+            tone={if (@summary.danger_share || 0) > 0.1, do: "fatigue", else: "text"}
+          />
+          <.stat
+            label="monotonie"
+            value={ratio_text(@today && @today.monotony)}
+            note="sept derniers jours ; alerte au-dela de 2"
+            tone={if @summary.monotony_alert, do: "fatigue", else: "text"}
+          />
+          <.stat
+            label="contrainte"
+            value={number(@today && @today.strain, 0)}
+            note="charge de la semaine x monotonie"
+          />
+        </div>
+
+        <div class="xl:col-span-8">
+          <.daily_chart
+            id="chart-risk"
+            points={@points}
+            series_label="aigu / chronique"
+            baseline={Risk.sweet_spot()}
+            color="var(--color-fatigue)"
+            class="w-full"
+          />
+          <p class="mt-2 text-[10px] leading-relaxed text-faint">
+            Charge des sept derniers jours rapportee a celle des quatre dernieres
+            semaines, en moyennes exponentielles. La bande marque la fenetre 0,8 –
+            1,3 ou la charge progresse sans exposer (Gabbett, 2016) ; au-dela de
+            1,5, le risque de blessure monte nettement. Chez toi, les pics viennent
+            des reprises a pleine charge apres une semaine sans courir.
+          </p>
+        </div>
+      </div>
+    </section>
+    """
+  end
+
+  defp ratio_text(value) when is_number(value), do: number(value, 2)
+  defp ratio_text(_value), do: "—"
+
+  defp share_text(nil), do: "—"
+  defp share_text(share), do: "#{round(share * 100)} %"
+
+  defp risk_tone(:danger), do: "alert"
+  defp risk_tone(:watch), do: "fatigue"
+  defp risk_tone(:sweet), do: "form"
+  defp risk_tone(_zone), do: "text"
 
   defp pace_or_dash(nil), do: "—"
   defp pace_or_dash(speed), do: "#{Pace.format(speed)}/km"

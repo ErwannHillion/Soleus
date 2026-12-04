@@ -321,7 +321,7 @@ defmodule Soleus.Health do
   defp delta_text(delta), do: "#{Float.round(delta, 1)} °C"
 
   defp acwr_text(nil), do: "rapport inconnu"
-  defp acwr_text(ratio), do: "rapport aigu/chronique #{Float.round(ratio, 2)}"
+  defp acwr_text(ratio), do: "rapport Garmin #{Float.round(ratio, 2)}"
 
   defp decimals_to_floats(nil), do: %{}
 

@@ -26,6 +26,7 @@ defmodule Soleus.Analytics do
     Pace,
     Race,
     Regression,
+    Risk,
     Segments,
     SessionKind,
     Splits,
@@ -180,6 +181,27 @@ defmodule Soleus.Analytics do
     since = Date.add(Date.utc_today(), -days)
 
     Repo.all(from d in DailyLoad, where: d.date >= ^since, order_by: [asc: d.date])
+  end
+
+  # Les moyennes exponentielles du rapport aigu sur chronique ont besoin d'un
+  # amorcage : quatre constantes chroniques avant la periode affichee.
+  @risk_warmup_days 112
+
+  @doc """
+  Indicateurs de risque de blessure sur les `days` derniers jours. Voir
+  `Soleus.Analytics.Risk`.
+  """
+  @spec injury_risk(pos_integer()) :: %{days: [Risk.day()], summary: map()}
+  def injury_risk(days \\ 90) do
+    since = Date.add(Date.utc_today(), -days)
+
+    rows =
+      (days + @risk_warmup_days)
+      |> load_series()
+      |> Risk.series()
+      |> Enum.filter(&(Date.compare(&1.date, since) != :lt))
+
+    %{days: rows, summary: Risk.summary(rows)}
   end
 
   @doc "L'etat de forme le plus recent."

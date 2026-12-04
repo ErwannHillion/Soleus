@@ -44,16 +44,17 @@ defmodule Soleus.Signals do
   @spec all(String.t()) :: [t()]
   def all(sport \\ "run") do
     today = Date.utc_today()
+    risk = Analytics.injury_risk(28).summary
 
     [
       polarisation(sport, today),
       ramp_rate(),
-      acwr(),
+      acwr(risk),
       hrv_streak(),
       resting_hr(),
       sleep_trend(),
       quality_gap(sport),
-      monotony()
+      monotony(risk)
     ]
     |> Enum.reject(&is_nil/1)
     |> Enum.sort_by(&rank(&1.level))
@@ -531,33 +532,26 @@ defmodule Soleus.Signals do
     end
   end
 
-  # Rapport charge aigue sur charge chronique, tel que Garmin le calcule. La
-  # fenetre 0,8-1,3 est celle ou la litterature situe le meilleur compromis
-  # entre progression et risque.
-  defp acwr do
-    case Health.latest() do
-      %{garmin_acwr: ratio} when is_number(ratio) and ratio > 1.5 ->
-        signal(
-          :acwr,
-          :alert,
-          "Charge aigue elevee",
-          "Rapport aigu sur chronique a #{two(ratio)}, contre une fenetre usuelle de 0,8 a 1,3.",
-          two(ratio)
-        )
+  # Rapport charge aigue sur charge chronique, celui du moteur et non celui
+  # de Garmin : voir `Soleus.Analytics.Risk` pour les seuils et leur source.
+  # Pas de signal sous la fenetre : une charge en retrait est deja dite par la
+  # montee en charge negative.
+  defp acwr(%{zone: zone, today: %{acwr: ratio}}) when zone in [:danger, :watch] do
+    {level, title} =
+      if zone == :danger,
+        do: {:alert, "Charge aigue elevee"},
+        else: {:watch, "Charge aigue en hausse"}
 
-      %{garmin_acwr: ratio} when is_number(ratio) and ratio < 0.8 ->
-        signal(
-          :acwr,
-          :info,
-          "Charge aigue basse",
-          "Rapport aigu sur chronique a #{two(ratio)}. La forme monte, la condition s'erode doucement.",
-          two(ratio)
-        )
-
-      _in_range ->
-        nil
-    end
+    signal(
+      :acwr,
+      level,
+      title,
+      "Rapport aigu sur chronique a #{two(ratio)}, contre une fenetre de 0,8 a 1,3. Au-dela de 1,5, le risque de blessure monte nettement dans les semaines qui suivent.",
+      two(ratio)
+    )
   end
+
+  defp acwr(_summary), do: nil
 
   # -- sante ------------------------------------------------------------------
 
@@ -645,32 +639,17 @@ defmodule Soleus.Signals do
   # ecart-type, sur sept jours. Une monotonie elevee signifie que tous les
   # jours se ressemblent, ce qui prive le corps des creux ou l'adaptation se
   # fait. Foster situe le seuil d'alerte autour de 2.
-  defp monotony do
-    loads = Analytics.load_series(7) |> Enum.map(&(&1.load || 0.0))
-
-    with 7 <- length(loads),
-         mean when mean > 0 <- Enum.sum(loads) / 7,
-         sd when sd > 0 <- standard_deviation(loads, mean),
-         ratio when ratio > 2.0 <- mean / sd do
-      signal(
-        :monotony,
-        :watch,
-        "Semaine monotone",
-        "Monotonie a #{two(ratio)} : les sept derniers jours se ressemblent trop. C'est dans les creux que l'adaptation se fait.",
-        two(ratio)
-      )
-    else
-      _varied -> nil
-    end
+  defp monotony(%{monotony_alert: true, today: %{monotony: ratio}}) do
+    signal(
+      :monotony,
+      :watch,
+      "Semaine monotone",
+      "Monotonie a #{two(ratio)} : les sept derniers jours se ressemblent trop. C'est dans les creux que l'adaptation se fait.",
+      two(ratio)
+    )
   end
 
-  defp standard_deviation(values, mean) do
-    values
-    |> Enum.map(&((&1 - mean) * (&1 - mean)))
-    |> Enum.sum()
-    |> Kernel./(length(values))
-    |> :math.sqrt()
-  end
+  defp monotony(_summary), do: nil
 
   # -- primitives -------------------------------------------------------------
 
